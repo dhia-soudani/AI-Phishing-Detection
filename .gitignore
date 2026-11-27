@@ -1,0 +1,21 @@
+# Environnement virtuel
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Données et modèles volumineux
+data/raw/
+data/processed/
+models/*.joblib
+
+# Secrets
+.env
+*.key
+
+# Divers
+.vscode/
+.DS_Store
