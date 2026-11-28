@@ -1,3 +1,7 @@
+
+import numpy as np
+import pandas as pd
+
 from src.preprocessing import clean_dataset, normalize_text, strip_tokens
 
 
