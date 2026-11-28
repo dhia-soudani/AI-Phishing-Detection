@@ -11,16 +11,21 @@
 - Taille : 108 685 emails (la version v2.0 diffère de l'article, qui annonce 135 894)
 
 ## Contenu
-
-Emails issus de TREC-05/06/07, Nazario Phishing Corpus et Nigerian Fraud,
-anonymisés par jetons ([NAME], [URL], [EMAIL_ADDRESS]...).
+Description de l'éditeur : emails issus de TREC-05/06/07, Nazario Phishing Corpus
+et Nigerian Fraud, anonymisés par jetons ([NAME], [URL], [EMAIL_ADDRESS]...).
 Label : 0 = bénin, 1 = phishing.
+
+Constat dans le fichier utilisé : la colonne `source` ne contient que trois valeurs
+(trec5, trec6, trec7), chacune avec les deux classes. La présence de lignes issues
+de Nazario ou de Nigerian Fraud n'est pas vérifiable via cette colonne.
 
 ## Limites connues
 
 - Le label 1 inclut probablement du spam, pas uniquement du phishing (à confirmer par l'EDA).
 - Les emails bénins proviennent de corpus anciens (début des années 2000).
 - Données anonymisées : l'entrée de l'application est normalisée de la même façon.
+- Les statistiques de vocabulaire suggèrent que le label 1 correspond surtout à du spam
+  (voir `results/eda_notes.md`) ; ce n'est pas du phishing au sens strict.
 
 ## Utilisation dans ce projet
 
