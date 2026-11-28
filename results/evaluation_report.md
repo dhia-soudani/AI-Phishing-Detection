@@ -57,6 +57,23 @@ Illustration, pas un benchmark ; aucun réglage n'a été fait à partir d'elle.
 - Une notification de sécurité légitime obtient 0,87, plus que cinq des six phishings.
 - Deux emails en français obtiennent des scores quasi identiques (0,85 phishing, 0,84 légitime) :
   le modèle n'a vu que de l'anglais.
+  ## Lecture de l'explication sur deux emails de la sonde
+Illustration sur deux emails écrits à la main, pas une mesure. Aucun réglage n'a été fait
+à partir d'elle.
+- cred_05 (phishing rédigé dans un ton professionnel, score 0,273, classé « legitimate ») :
+  les termes qui le poussent vers « legitimate » sont du vocabulaire d'entreprise (payroll,
+  employees, updated, friday) et le mot « re » (issu de « re-enter »). Les huit termes
+  principaux de chaque côté expliquent environ la moitié de l'écart : le reste vient d'une
+  somme de petits termes.
+- legit_05 (notification de sécurité légitime, score 0,867, classée « suspicious ») : le modèle
+  associe l'adresse directe au lecteur (« your », « your account », « you can ») à la classe
+  suspicious ; ces termes se recoupent et s'additionnent.
+- La couverture du vocabulaire est de 100 % dans les deux cas : elle détecte les textes inconnus
+  ou non anglais, pas un style éloigné des données d'entraînement.
+- Interprétation (cohérente avec la composition du dataset, non démontrée) : le modèle a appris
+  « ton d'entreprise = légitime, adresse directe au lecteur = spam ». Une amélioration future
+  consisterait à entraîner sur un corpus de phishing authentique et des emails légitimes récents,
+  après vérification de leur licence.
 
 ## Limites
 - Détection sur le texte seulement : ni expéditeur, ni en-têtes, ni authentification.
@@ -64,3 +81,5 @@ Illustration, pas un benchmark ; aucun réglage n'a été fait à partir d'elle.
 - Anglais uniquement.
 - Un email sans lien échappe aussi à l'analyse d'URL.
 - Outil d'aide au triage, jamais un verdict.
+Un texte sans aucun mot connu du modèle reçoit un score constant de 0,7576
+(sigmoïde de la constante de la régression logistique, vérifié), soit « suspicious ».
