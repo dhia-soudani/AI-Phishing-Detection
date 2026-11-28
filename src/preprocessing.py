@@ -97,6 +97,17 @@ def main() -> None:
     clean.to_parquet(PROCESSED_PATH, index=False)
     print(f"\nFichier écrit : {PROCESSED_PATH}")
 
+_ANY_TOKEN_RE = re.compile(r"\btok_[a-z_]+\b")
+
+
+def strip_tokens(text: str, keep: frozenset[str] = frozenset()) -> str:
+    """Supprime les jetons tok_* sauf ceux de `keep`."""
+
+    def _replace(match: re.Match) -> str:
+        return match.group(0) if match.group(0) in keep else " "
+
+    return _WS_RE.sub(" ", _ANY_TOKEN_RE.sub(_replace, text)).strip()
+
 
 if __name__ == "__main__":
     main()

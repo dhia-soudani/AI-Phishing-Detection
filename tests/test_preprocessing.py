@@ -1,7 +1,4 @@
-import numpy as np
-import pandas as pd
-
-from src.preprocessing import clean_dataset, normalize_text
+from src.preprocessing import clean_dataset, normalize_text, strip_tokens
 
 
 def test_token_variants_are_unified():
@@ -56,3 +53,10 @@ def test_clean_dataset_applies_all_rules():
     assert list(out.columns) == ["text", "label", "source"]
     assert sorted(out["text"]) == ["hi hello tok_url", "win money now"]
     assert out["label"].isin([0, 1]).all()
+def test_strip_tokens_removes_all_by_default():
+    assert strip_tokens("hello tok_name world tok_url") == "hello world"
+
+
+def test_strip_tokens_can_keep_some():
+    out = strip_tokens("hello tok_name world tok_url", keep=frozenset({"tok_url"}))
+    assert out == "hello world tok_url"
