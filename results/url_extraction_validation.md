@@ -21,7 +21,7 @@ Emails avec lien : label 0 = 7666, label 1 = 12294
 
 | Indicateur | % label 0 | % label 1 |
 |---|---|---|
-| brand_in_subdomain | 0.2% | 0.2% |
+| brand_in_subdomain | 0.2% | 0.1% |
 | credential_words | 0.7% | 0.9% |
 | encoded_host | 0.0% | 3.5% |
 | hyphen_heavy | 9.9% | 4.5% |
@@ -41,7 +41,7 @@ Gravité la plus haute par email (part des emails avec lien) :
 | Gravité | % label 0 | % label 1 |
 |---|---|---|
 | high | 0.3% | 1.7% |
-| medium | 0.2% | 3.7% |
-| low | 99.0% | 94.6% |
+| medium | 0.2% | 3.6% |
+| low | 99.0% | 94.7% |
 | info | 0.2% | 0.0% |
 | aucun | 0.2% | 0.0% |

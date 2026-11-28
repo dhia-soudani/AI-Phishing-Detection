@@ -229,6 +229,33 @@ def test_credential_words_in_path():
     assert "credential_words" not in ids("https://www.example.com/news")
 
 
+def test_known_legitimate_brand_infrastructure_is_not_flagged():
+    for url in (
+        "https://www.impots.gouv.fr/portail",
+        "https://outlook.office365.com/owa",
+        "https://m.media-amazon.com/images/x.jpg",
+        "https://images-na.ssl-images-amazon.com/x.jpg",
+        "https://www.google-analytics.com/ga.js",
+    ):
+        assert "brand_in_subdomain" not in ids(url), url
+
+
+def test_lookalikes_of_those_hosts_are_still_flagged():
+    for url in (
+        "https://media-amazon.example.net/x",
+        "https://outlook.office365.example.com/owa",
+        "https://impots.gouv.example.net/portail",
+        "https://google-analytics.example.org/ga.js",
+    ):
+        assert "brand_in_subdomain" in ids(url), url
+
+
+def test_ambiguous_brand_is_matched_only_as_an_exact_subdomain():
+    assert "brand_in_subdomain" in ids("https://orange.example.net/")
+    assert "brand_in_subdomain" not in ids("https://orange-county-homes.example.com/")
+    assert "brand_in_subdomain" not in ids("https://orange-county-homes.com/")
+
+
 # --- Rapport ------------------------------------------------------------------
 
 

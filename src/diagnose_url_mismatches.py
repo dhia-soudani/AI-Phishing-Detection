@@ -52,7 +52,8 @@ def analyse_row(urls_text: str) -> tuple[Counter, Counter, Counter]:
     tokens = urls_text.split()
 
     for naive in naive_only:
-        match = next((e for e in extracted_only if naive.startswith(e) and len(naive) > len(e)), None)
+        candidates = [e for e in extracted_only if naive.startswith(e) and len(naive) > len(e)]
+        match = max(candidates, key=len, default=None)  # le préfixe le plus long : déterministe
         if match:
             categories[f"extracteur coupe avant le caractère {naive[len(match)]!r}"] += 1
             suffix_shapes[shape(naive[len(match):], 12)] += 1

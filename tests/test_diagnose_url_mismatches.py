@@ -46,3 +46,8 @@ def test_suffix_shapes_show_only_the_cut_part():
 def test_brand_hits_name_the_brand_and_where_it_appears():
     text = "https://paypal.verify.example.net/ https://www.example.com/ https://secure-paypal.com/"
     assert brand_hits(text) == {"paypal (sous-domaine)": 1, "paypal (domaine principal)": 1}
+
+
+def test_longest_matching_prefix_is_chosen_whatever_the_set_order():
+    categories = categorize_row("http://a.example.com/p) http://a.example.com)")
+    assert dict(categories) == {"extracteur coupe avant le caractère ')'": 2}

@@ -40,6 +40,18 @@ BRANDS = frozenset(
     }
 )
 
+# Marques dont le nom est aussi un mot courant : cherchées seulement comme sous-domaine exact
+# (« orange.exemple.net »), jamais dans un nom à tirets (« orange-county-... »).
+AMBIGUOUS_BRANDS = frozenset({"orange"})
+
+# Domaines principaux légitimes connus qui contiennent un nom de marque (liste non exhaustive).
+BRAND_OWN_DOMAINS: dict[str, frozenset[str]] = {
+    "amazon": frozenset({"media-amazon.com", "ssl-images-amazon.com", "amazon-adsystem.com"}),
+    "outlook": frozenset({"office365.com", "office.com", "live.com"}),
+    "google": frozenset({"google-analytics.com"}),
+    "impots": frozenset({"gouv.fr"}),
+}
+
 UNUSUAL_TLDS = frozenset(
     {
         "top", "xyz", "click", "link", "work", "support", "tk", "ml", "ga", "cf",
@@ -92,7 +104,8 @@ _CATALOG: dict[str, tuple[str, str, str]] = {
         "medium",
         "Le nom d'une marque connue apparaît dans le lien, mais le domaine principal "
         "n'est pas celui de cette marque.",
-        "Liste de marques courte et incomplète ; l'extension (.com, .fr...) n'est pas vérifiée.",
+        "Liste de marques courte et incomplète ; l'extension (.com, .fr...) n'est pas vérifiée ; "
+        "quelques domaines légitimes connus sont exclus, pas tous.",
     ),
     "encoded_host": (
         "medium",
@@ -253,9 +266,20 @@ def _split_host(host: str) -> tuple[list[str], list[str]]:
 
 def _matching_brands(subdomains: list[str], registered: list[str]) -> list[str]:
     registered_label = registered[0]
-    tokens = {t for label in subdomains for t in label.split("-")}
-    tokens |= set(registered_label.split("-"))
-    return sorted(b for b in BRANDS if b in tokens and registered_label != b)
+    registered_domain = ".".join(registered)
+    subdomain_tokens = {t for label in subdomains for t in label.split("-")}
+    registered_tokens = set(registered_label.split("-"))
+    found = []
+    for brand in sorted(BRANDS):
+        if registered_label == brand or registered_domain in BRAND_OWN_DOMAINS.get(brand, ()):
+            continue
+        if brand in AMBIGUOUS_BRANDS:
+            matched = brand in subdomains  # sous-domaine exact seulement
+        else:
+            matched = brand in subdomain_tokens or brand in registered_tokens
+        if matched:
+            found.append(brand)
+    return found
 
 
 def _is_shortener(host: str) -> bool:
