@@ -1,0 +1,16 @@
+id,category,expected,score,predicted
+cred_01,credential_phishing,1,0.977,1
+cred_02,credential_phishing,1,0.652,1
+cred_03,credential_phishing,1,0.525,1
+cred_04,credential_phishing,1,0.856,1
+cred_05,credential_phishing,1,0.273,0
+cred_06,credential_phishing,1,0.45,0
+spam_01,classic_spam,1,0.999,1
+spam_02,classic_spam,1,0.963,1
+legit_01,legit_plain,0,0.02,0
+legit_02,legit_plain,0,0.094,0
+legit_03,legit_with_link,0,0.169,0
+legit_04,legit_with_link,0,0.48,0
+legit_05,legit_security_notice,0,0.867,1
+fr_01,french,1,0.855,1
+fr_02,french,0,0.838,1
