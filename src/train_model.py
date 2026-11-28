@@ -61,20 +61,25 @@ def evaluate(pipeline: Pipeline, x_test, y_test) -> None:
     print(classification_report(y_test, predictions, target_names=TARGET_NAMES, digits=3))
 
 
-def run_stratified(df: pd.DataFrame) -> None:
+def stratified_split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Split 80/20 stratifié sur source + label, reproductible."""
     strata = df["source"].astype(str) + "_" + df["label"].astype(str)
-    x_train, x_test, y_train, y_test = train_test_split(
-        df["text"],
-        df["label"],
-        test_size=TEST_SIZE,
-        stratify=strata,
-        random_state=RANDOM_STATE,
+    return train_test_split(
+        df, test_size=TEST_SIZE, stratify=strata, random_state=RANDOM_STATE
     )
+
+
+def run_stratified(df: pd.DataFrame) -> None:
+    train_df, test_df = stratified_split(df)
+    x_train, y_train = train_df["text"], train_df["label"]
+    x_test, y_test = test_df["text"], test_df["label"]
     print(f"Entraînement : {len(x_train)} emails | Test : {len(x_test)} emails")
+
     pipeline = build_pipeline()
     pipeline.fit(x_train, y_train)
     print("\n=== Évaluation : split stratifié (aléatoire) ===")
     evaluate(pipeline, x_test, y_test)
+
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(pipeline, MODEL_PATH)
     metadata = {
