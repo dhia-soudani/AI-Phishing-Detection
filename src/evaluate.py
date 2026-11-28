@@ -16,7 +16,7 @@ from sklearn.metrics import (
     precision_recall_fscore_support,
 )
 
-from src.train_model import build_pipeline, load_data, stratified_split
+from src.train_model import build_pipeline, load_training_data, stratified_split
 
 RESULTS_DIR = Path("results")
 PREDICTIONS_DIR = Path("data/processed")
@@ -88,7 +88,7 @@ def write_summary(rows: list[dict]) -> None:
 def main() -> None:
     RESULTS_DIR.mkdir(exist_ok=True)
     PREDICTIONS_DIR.mkdir(parents=True, exist_ok=True)
-    df = load_data()
+    df = load_training_data()
 
     rows = []
     for name, train_df, test_df in scenarios(df):

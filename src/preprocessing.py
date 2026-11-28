@@ -111,3 +111,15 @@ def strip_tokens(text: str, keep: frozenset[str] = frozenset()) -> str:
 
 if __name__ == "__main__":
     main()
+def prepare_text(text) -> str:
+    """Texte d'entrée du modèle : normalisation, puis retrait de tous les jetons tok_*.
+
+    Fonction unique, utilisée à l'entraînement et par l'application.
+    """
+    return strip_tokens(normalize_text(text))
+
+
+def dedupe_texts(df: pd.DataFrame) -> pd.DataFrame:
+    """Retire les textes ambigus (labels contradictoires), puis les doublons exacts."""
+    ambiguous = df.groupby("text")["label"].transform("nunique") > 1
+    return df[~ambiguous].drop_duplicates("text").reset_index(drop=True)

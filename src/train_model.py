@@ -14,6 +14,7 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import classification_report
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
+from src.preprocessing import dedupe_texts, strip_tokens
 
 PROCESSED_PATH = Path("data/processed/emails_clean.parquet")
 MODEL_PATH = Path("models/phishing_pipeline.joblib")
@@ -55,6 +56,12 @@ def load_data(path: Path = PROCESSED_PATH) -> pd.DataFrame:
         )
     return pd.read_parquet(path)
 
+def load_training_data(path: Path = PROCESSED_PATH) -> pd.DataFrame:
+    """Données d'entraînement : jetons retirés, puis dédoublonnage (avant tout split)."""
+    df = load_data(path).copy()
+    df["text"] = df["text"].map(strip_tokens)
+    return dedupe_texts(df[df["text"] != ""])
+
 
 def evaluate(pipeline: Pipeline, x_test, y_test) -> None:
     predictions = pipeline.predict(x_test)
@@ -88,7 +95,7 @@ def run_stratified(df: pd.DataFrame) -> None:
         "n_train": len(x_train),
         "n_test": len(x_test),
         "sklearn_version": sklearn.__version__,
-        "input": "texte normalisé par src.preprocessing.normalize_text",
+        "texte préparé par src.preprocessing.prepare_text": "texte normalisé par src.preprocessing.normalize_text",
     }
     META_PATH.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     print(f"\nModèle sauvegardé : {MODEL_PATH}")
@@ -116,7 +123,7 @@ def main() -> None:
         help="Source à garder pour le test (ex. trec7). Sans cette option : split stratifié + sauvegarde.",
     )
     args = parser.parse_args()
-    df = load_data()
+    df = load_training_data()
     if args.holdout:
         run_source_holdout(df, args.holdout)
     else:

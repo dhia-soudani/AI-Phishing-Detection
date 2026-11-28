@@ -2,7 +2,13 @@
 import numpy as np
 import pandas as pd
 
-from src.preprocessing import clean_dataset, normalize_text, strip_tokens
+from src.preprocessing import (
+    clean_dataset,
+    dedupe_texts,
+    normalize_text,
+    prepare_text,
+    strip_tokens,
+)
 
 
 def test_token_variants_are_unified():
@@ -64,3 +70,26 @@ def test_strip_tokens_removes_all_by_default():
 def test_strip_tokens_can_keep_some():
     out = strip_tokens("hello tok_name world tok_url", keep=frozenset({"tok_url"}))
     assert out == "hello world tok_url"
+
+def test_prepare_text_removes_all_tokens_and_raw_links():
+    out = prepare_text("Visit http://evil.example.com now, John <|NAME|> [ORGANIZATION]")
+    assert "tok_" not in out
+    assert "evil" not in out
+    assert "visit" in out
+
+
+def test_prepare_text_is_the_same_for_both_token_spellings():
+    assert prepare_text("[URL] hello") == prepare_text("<|URL|> hello") == "hello"
+
+
+def test_prepare_text_is_idempotent():
+    once = prepare_text("Click here: https://x.example.org/a?b=1 or mail me@example.com")
+    assert prepare_text(once) == once
+
+
+def test_dedupe_texts_removes_copies_and_ambiguous_texts():
+    df = pd.DataFrame(
+        {"text": ["a", "a", "b", "b", "c"], "label": [0, 0, 0, 1, 1]}
+    )
+    out = dedupe_texts(df)
+    assert sorted(out["text"]) == ["a", "c"]
