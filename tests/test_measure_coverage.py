@@ -36,3 +36,31 @@ def test_refused_share_uses_the_same_condition_as_predict():
     table = pd.DataFrame({"n_words": [10, 2, 10, 10], "coverage": [0.9, 0.9, 0.2, 0.5]})
     assert refused_share(table, min_words=3, min_coverage=0.5) == 0.5  # lignes 2 et 3 refusées
     assert refused_share(table.iloc[0:0], 3, 0.5) == 0.0
+
+
+def test_language_masks_handle_multi_part_values():
+    from src.measure_coverage import english_only_mask, non_english_mask
+
+    language = pd.Series(["en", "en;en", "en;en;en", "ru", "ja;zh", "tr;en", " EN ; fr", None, ""], dtype="object")
+    assert english_only_mask(language).tolist() == [True, True, True, False, False, False, False, False, False]
+    assert non_english_mask(language).tolist() == [False, False, False, True, True, False, False, False, False]
+
+
+def test_function_word_ratio_counts_common_english_words():
+    from src.measure_coverage import function_word_ratio
+
+    model = _model()
+    assert function_word_ratio(model, "the money and you") == 0.75
+    assert function_word_ratio(model, "zzqx qwvk") == 0.0
+    assert function_word_ratio(model, "") == 0.0
+
+
+def test_describe_group_reports_counts_and_refusals():
+    from src.measure_coverage import describe_group
+
+    info = describe_group(_model(), ["free money and you", "zzqx qwvk bonjour merci"], min_words=3, min_coverage=0.5)
+    assert info["n"] == 2
+    assert info["refused"] == 0.5
+    assert 0.0 <= info["median_function_words"] <= 1.0
+    empty = describe_group(_model(), [], min_words=3, min_coverage=0.5)
+    assert empty["n"] == 0 and empty["refused"] == 0.0
