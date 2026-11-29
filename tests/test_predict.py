@@ -10,6 +10,7 @@ from src.predict import (
     STATUS_ANALYZED,
     STATUS_EMPTY,
     STATUS_INSUFFICIENT,
+    STATUS_LANGUAGE,
     Guardrail,
     analyze_email,
     load_guardrail,
@@ -147,3 +148,40 @@ def test_missing_model_gives_a_helpful_error(tmp_path):
         assert "train_model" in str(error)
         return
     raise AssertionError("FileNotFoundError attendue")
+
+
+FRENCH = "Bonjour à tous, je vous écris pour vous informer que la réunion de la semaine prochaine est déplacée."
+WITH_LANGUAGE = Guardrail(min_words=3, min_coverage=0.0, source="measured", language_thresholds={"fr": 0.2, "es": 0.2, "de": 0.2})
+
+
+def test_french_text_is_refused_by_the_language_hint_but_links_are_still_analyzed():
+    result = analyze_email(FRENCH + " http://192.0.2.1/login", pipeline=_model(), guardrail=WITH_LANGUAGE)
+    assert result.status == STATUS_LANGUAGE
+    assert result.label is None and result.score is None and result.explanation is None
+    assert "français" in result.status_message and "anglais" in result.status_message
+    assert {i.id for a in result.url_report.analyses for i in a.indicators} >= {"ip_host"}
+
+
+def test_english_text_is_not_affected_by_the_language_hint():
+    result = analyze_email("win free money now click here", pipeline=_model(), guardrail=WITH_LANGUAGE)
+    assert result.status == STATUS_ANALYZED
+
+
+def test_without_language_thresholds_french_text_goes_through_the_other_checks():
+    off = Guardrail(min_words=0, min_coverage=0.0, source="measured")
+    assert analyze_email(FRENCH, pipeline=_model(), guardrail=off).status == STATUS_ANALYZED
+
+
+def test_load_guardrail_uses_the_language_hint_only_when_adopted(tmp_path):
+    base = {"min_words": 4, "min_coverage": 0.36}
+    adopted = tmp_path / "adopted.json"
+    adopted.write_text(json.dumps({**base, "language_hint": {"adopted": True, "thresholds": {"fr": 0.2, "es": 0.3}}}), encoding="utf-8")
+    assert load_guardrail(adopted).language_thresholds == {"fr": 0.2, "es": 0.3}
+    refused = tmp_path / "refused.json"
+    refused.write_text(json.dumps({**base, "language_hint": {"adopted": False, "thresholds": {"fr": 0.2}}}), encoding="utf-8")
+    assert load_guardrail(refused).language_thresholds is None
+    broken = tmp_path / "broken_hint.json"
+    broken.write_text(json.dumps({**base, "language_hint": {"adopted": True, "thresholds": "oops"}}), encoding="utf-8")
+    result = load_guardrail(broken)
+    assert (result.min_words, result.min_coverage) == (4, 0.36) and result.language_thresholds is None
+    assert load_guardrail(tmp_path / "absent.json").language_thresholds is None

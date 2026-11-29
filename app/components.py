@@ -12,6 +12,7 @@ from src.predict import (
     LABEL_FLAGGED,
     STATUS_ANALYZED,
     STATUS_EMPTY,
+    STATUS_LANGUAGE,
     EmailAnalysis,
 )
 from src.threat_intelligence import SEVERITY_LABELS_FR, SEVERITY_RANK, EmailUrlReport
@@ -70,6 +71,8 @@ def _shorten(text: str, limit: int) -> str:
 def build_banner(analysis: EmailAnalysis) -> Banner:
     if analysis.status == STATUS_EMPTY:
         return Banner("info", "Champ vide", analysis.status_message)
+    if analysis.status == STATUS_LANGUAGE:
+        return Banner("warning", "Langue non prise en charge", analysis.status_message)
     if analysis.status != STATUS_ANALYZED:
         return Banner("warning", "Pas de score pour ce texte", analysis.status_message)
     if analysis.label == LABEL_FLAGGED:
@@ -90,6 +93,8 @@ def no_explanation_text(analysis: EmailAnalysis) -> str:
     """Message affiché à la place de l'explication quand il n'y en a pas."""
     if analysis.status == STATUS_EMPTY:
         return "Rien à expliquer : le champ est vide."
+    if analysis.status == STATUS_LANGUAGE:
+        return "Pas d'explication : le modèle ne comprend que l'anglais."
     return "Pas d'explication : le texte n'est pas lisible par le modèle."
 
 

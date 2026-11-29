@@ -11,13 +11,14 @@ Principes :
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
 import joblib
 
 from src.explainability import LIMITS_FR, Explanation, explain_text, vocabulary_coverage
+from src.language_hint import LANGUAGE_NAMES_FR, detect_language_hint
 from src.threat_intelligence import EmailUrlReport, analyze_email_urls
 
 MODEL_PATH = Path("models/phishing_pipeline.joblib")
@@ -32,6 +33,7 @@ LABEL_NOT_FLAGGED = "Not flagged by the model"
 STATUS_ANALYZED = "analyzed"
 STATUS_EMPTY = "empty"
 STATUS_INSUFFICIENT = "insufficient_content"
+STATUS_LANGUAGE = "unsupported_language"
 
 LIMITS_ALL_FR = LIMITS_FR + (
     "L'outil analyse seulement le texte collé : ni expéditeur, ni en-têtes, ni pièces jointes.",
@@ -47,6 +49,8 @@ class Guardrail:
     min_words: int
     min_coverage: float
     source: str  # "measured" (fichier models/guardrail.json) ou "provisional"
+    # Seuils de l'indice de langue (fr, es, de), présents seulement si la mesure sur le dataset l'a validé.
+    language_thresholds: dict | None = field(default=None, compare=True)
 
 
 PROVISIONAL_GUARDRAIL = Guardrail(min_words=5, min_coverage=0.5, source="provisional")
@@ -74,9 +78,17 @@ def load_guardrail(path: Path = GUARDRAIL_PATH) -> Guardrail:
     """Seuils du garde-fou mesurés sur le dataset ; valeurs provisoires si le fichier manque."""
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
-        return Guardrail(int(data["min_words"]), float(data["min_coverage"]), "measured")
+        guardrail = Guardrail(int(data["min_words"]), float(data["min_coverage"]), "measured")
     except (OSError, ValueError, KeyError, TypeError):
         return PROVISIONAL_GUARDRAIL
+    try:
+        hint = data.get("language_hint") or {}
+        if hint.get("adopted") is True:
+            thresholds = {str(k): float(v) for k, v in hint["thresholds"].items()}
+            return Guardrail(guardrail.min_words, guardrail.min_coverage, "measured", thresholds)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
+    return guardrail
 
 
 @lru_cache(maxsize=1)
@@ -126,6 +138,20 @@ def analyze_email(text, pipeline=None, guardrail: Guardrail | None = None, top_n
     url_report = analyze_email_urls(text)  # toujours calculée : les liens restent utiles
     known, total = vocabulary_coverage(pipeline, text)
     coverage = known / total if total else 0.0
+
+    language = detect_language_hint(text, guardrail.language_thresholds)
+    if language:
+        return EmailAnalysis(
+            status=STATUS_LANGUAGE,
+            status_message=(
+                f"Ce texte semble être en {LANGUAGE_NAMES_FR[language]} : le modèle ne comprend que l'anglais, "
+                "son score n'aurait aucune signification et n'est pas affiché. "
+                "L'analyse des liens reste disponible."
+            ),
+            label=None, score=None, explanation=None, url_report=url_report,
+            n_chars=n_chars, truncated=truncated, n_words=total, n_known_words=known, coverage=coverage,
+            guardrail=guardrail, warnings=tuple(warnings),
+        )
 
     readable = total >= guardrail.min_words and coverage >= guardrail.min_coverage
     if not readable:

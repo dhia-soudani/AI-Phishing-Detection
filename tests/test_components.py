@@ -104,3 +104,14 @@ def test_notices_state_the_english_limit_and_the_privacy_promises():
 def test_no_explanation_messages_differ_for_empty_and_unreadable_texts():
     assert "champ est vide" in ui.no_explanation_text(_analyze(""))
     assert "pas lisible" in ui.no_explanation_text(_analyze("zzqx qwvk bonjour merci"))
+
+
+def test_unsupported_language_gets_its_own_banner_and_message():
+    from src.predict import Guardrail
+
+    guardrail = Guardrail(min_words=3, min_coverage=0.0, source="measured", language_thresholds={"fr": 0.2, "es": 0.2, "de": 0.2})
+    analysis = analyze_email("Bonjour à tous, je vous écris pour vous informer que la réunion est déplacée.", pipeline=_model(), guardrail=guardrail)
+    banner = ui.build_banner(analysis)
+    assert banner.kind == "warning" and banner.title == "Langue non prise en charge"
+    assert "anglais" in ui.no_explanation_text(analysis)
+    assert ui.score_text(analysis) == "non affiché"

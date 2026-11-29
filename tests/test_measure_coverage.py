@@ -64,3 +64,38 @@ def test_describe_group_reports_counts_and_refusals():
     assert 0.0 <= info["median_function_words"] <= 1.0
     empty = describe_group(_model(), [], min_words=3, min_coverage=0.5)
     assert empty["n"] == 0 and empty["refused"] == 0.0
+
+
+def test_language_thresholds_use_percentile_995_with_a_floor():
+    from src.measure_coverage import HINT_FLOOR, choose_language_thresholds
+
+    rows = [{"fr": 0.0, "es": 0.0, "de": 0.0} for _ in range(199)] + [{"fr": 0.5, "es": 0.01, "de": 0.0}]
+    thresholds = choose_language_thresholds(rows)
+    assert thresholds["fr"] >= HINT_FLOOR and thresholds["fr"] <= 0.5
+    assert thresholds["es"] == HINT_FLOOR and thresholds["de"] == HINT_FLOOR
+
+
+def test_detection_share_for_one_language_or_any_language():
+    from src.measure_coverage import detection_share
+
+    thresholds = {"fr": 0.2, "es": 0.2, "de": 0.2}
+    texts = ["bonjour je vous écris pour la réunion de la semaine", "hello team please review the report", ""]
+    assert detection_share(texts, thresholds, "fr") == 1 / 3
+    assert detection_share(texts, thresholds) == 1 / 3
+    assert detection_share(texts, thresholds, "de") == 0.0
+    assert detection_share([], thresholds) == 0.0
+
+
+def test_adoption_rule_is_applied_exactly():
+    from src.measure_coverage import hint_adopted
+
+    assert hint_adopted(0.80, 0.02, 300, 5000) is True
+    assert hint_adopted(0.79, 0.00, 300, 5000) is False
+    assert hint_adopted(0.95, 0.021, 300, 5000) is False
+
+
+def test_adoption_requires_enough_emails_to_be_meaningful():
+    from src.measure_coverage import hint_adopted
+
+    assert hint_adopted(1.0, 0.0, 99, 5000) is False
+    assert hint_adopted(1.0, 0.0, 300, 499) is False
