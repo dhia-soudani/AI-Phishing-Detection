@@ -1,6 +1,6 @@
-"""Mise en forme des résultats pour le tableau de bord (aucun import Streamlit : tout est testable).
+"""Formatting of analysis results for the dashboard (no Streamlit imports: fully testable).
 
-Le tableau de bord ne fait qu'afficher ces éléments : il ne contient aucune logique métier.
+The dashboard only renders these elements and contains no business logic.
 """
 from __future__ import annotations
 
@@ -18,24 +18,35 @@ from src.predict import (
 from src.threat_intelligence import SEVERITY_LABELS_FR, SEVERITY_RANK, EmailUrlReport
 
 HEADER_CAPTION = (
-    "Outil d'aide au triage, jamais un verdict. Aucun lien n'est ouvert, "
-    "le texte collé n'est ni enregistré ni envoyé à un service externe."
+    "Triage aid, never a verdict. No link is opened, "
+    "and pasted text is neither saved nor sent to any external service."
 )
 
 ENGLISH_NOTICE = (
-    "Ce modèle a été entraîné sur des emails en anglais : il ne comprend pas le français ni les autres langues. "
-    "Sur un texte français, un score peut apparaître sans aucune signification."
+    "This model was trained on English emails: it does not understand French or other languages. "
+    "On non-English text, a score may still appear, but it has no meaning."
 )
 
-PRIVACY_NOTE = "Exemples fictifs : marques inventées, domaines réservés (example.com). Aucun vrai email."
+PRIVACY_NOTE = "Fictional examples: invented brands, reserved domains (example.com). No real email."
+
+PERFORMANCE_CAPTION = "Random split overstates real-world performance."
+RANDOM_SPLIT_SCORE = "0.975"
+LEAVE_ONE_CORPUS_OUT_SCORES = "0.826 / 0.940 / 0.873"
 
 MAX_TITLE_CHARS = 70
 MAX_URL_CHARS = 200
 
+_SEVERITY_LABELS_EN: dict[str, str] = {
+    "info": "INFO",
+    "low": "LOW",
+    "medium": "MEDIUM",
+    "high": "HIGH",
+}
+
 
 @dataclass(frozen=True)
 class Banner:
-    kind: str  # "warning" ou "info" : jamais de vert, qui laisserait croire à un email sûr
+    kind: str  # "warning" or "info": never green, which could imply a safe email
     title: str
     detail: str
 
@@ -59,7 +70,7 @@ class UrlCard:
 
 
 def defang(url: str) -> str:
-    """Rend un lien non cliquable (hxxp, [.]) pour l'affichage, comme le font les analystes."""
+    """Make a link non-clickable (hxxp, [.]) for display, as analysts do."""
     url = re.sub(r"(?i)^(https?)", lambda m: "hxxp" + m.group(1)[4:].lower(), url)
     return url.replace(".", "[.]")
 
@@ -68,73 +79,98 @@ def _shorten(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _severity_label_en(severity: str) -> str:
+    return _SEVERITY_LABELS_EN.get(severity, SEVERITY_LABELS_FR.get(severity, severity).upper())
+
+
+def performance_rows() -> list[dict[str, str]]:
+    return [
+        {
+            "Evaluation": "Random split",
+            "Accuracy": RANDOM_SPLIT_SCORE,
+            "Scope": "Overstates real-world generalization (risk of cross-corpus leakage)",
+        },
+        {
+            "Evaluation": "Leave-one-corpus-out",
+            "Accuracy": LEAVE_ONE_CORPUS_OUT_SCORES,
+            "Scope": "Honest range (83% to 94%) on an unseen source corpus",
+        },
+    ]
+
+
 def build_banner(analysis: EmailAnalysis) -> Banner:
     if analysis.status == STATUS_EMPTY:
-        return Banner("info", "Champ vide", analysis.status_message)
+        return Banner("info", "Empty input", analysis.status_message)
     if analysis.status == STATUS_LANGUAGE:
-        return Banner("warning", "Langue non prise en charge", analysis.status_message)
+        return Banner("warning", "Unsupported language", analysis.status_message)
     if analysis.status != STATUS_ANALYZED:
-        return Banner("warning", "Pas de score pour ce texte", analysis.status_message)
+        return Banner("warning", "No score for this text", analysis.status_message)
     if analysis.label == LABEL_FLAGGED:
         return Banner(
             "warning",
             analysis.label,
-            "Le modèle a repéré des signaux proches du spam ou du phishing. Cela ne prouve rien : "
-            "vérifiez l'expéditeur par un autre canal et n'ouvrez aucun lien du message.",
+            "The model spotted signals close to spam or phishing. This proves nothing: "
+            "verify the sender through another channel and do not open any link in the message.",
         )
     return Banner(
         "info",
         analysis.label,
-        "Le modèle n'a pas repéré de signal. Ce n'est pas une garantie : un email malveillant peut passer.",
+        "The model did not spot a signal. This is not a guarantee: a malicious email can slip through.",
     )
 
 
 def no_explanation_text(analysis: EmailAnalysis) -> str:
-    """Message affiché à la place de l'explication quand il n'y en a pas."""
+    """Message shown instead of an explanation when none is available."""
     if analysis.status == STATUS_EMPTY:
-        return "Rien à expliquer : le champ est vide."
+        return "Nothing to explain: the input field is empty."
     if analysis.status == STATUS_LANGUAGE:
-        return "Pas d'explication : le modèle ne comprend que l'anglais."
-    return "Pas d'explication : le texte n'est pas lisible par le modèle."
+        return "No explanation: the model only understands English."
+    return "No explanation: the text cannot be read by the model."
 
 
 def score_text(analysis: EmailAnalysis) -> str:
-    return f"{analysis.score:.2f}" if analysis.score is not None else "non affiché"
+    return f"{analysis.score:.2f}" if analysis.score is not None else "not shown"
 
 
 def coverage_text(analysis: EmailAnalysis) -> str:
-    return f"{analysis.n_known_words} mots reconnus sur {analysis.n_words} ({analysis.coverage:.0%})"
+    return f"{analysis.n_known_words} of {analysis.n_words} words recognized ({analysis.coverage:.0%})"
 
 
 def constant_text(explanation: Explanation) -> str:
-    return f"Constante du modèle : {explanation.intercept:+.2f} (point de départ, indépendant du contenu)"
+    return f"Model constant: {explanation.intercept:+.2f} (starting point, independent of the content)"
 
 
 def term_rows(terms: tuple[TermContribution, ...]) -> list[dict]:
-    return [{"Terme": t.term, "Poids": f"{t.contribution:+.2f}"} for t in terms]
+    return [{"Term": t.term, "Weight": f"{t.contribution:+.2f}"} for t in terms]
 
 
 def url_summary(report: EmailUrlReport) -> str:
     if not report.analyses:
-        return "Aucun lien détecté. L'absence de lien ne prouve pas qu'un email est légitime."
+        return "No links detected. The absence of a link does not prove an email is legitimate."
     count = len(report.analyses)
-    text = f"{count} lien{'s' if count > 1 else ''} analysé{'s' if count > 1 else ''}"
+    text = f"{count} link{'s' if count > 1 else ''} analyzed"
     if report.truncated:
-        text += f" sur {report.total_unique} (les autres ne sont pas analysés)"
+        text += f" of {report.total_unique} (remaining links are not analyzed)"
     top = report.highest_severity
     if top:
-        text += f" ; indicateur le plus grave : {SEVERITY_LABELS_FR[top]}"
+        text += f"; most severe indicator: {_severity_label_en(top)}"
     else:
-        text += " ; aucun indicateur"
-    return text + ". Un lien suspect n'est pas automatiquement malveillant."
+        text += "; no indicators"
+    return text + ". A suspicious link is not automatically malicious."
 
 
 def url_cards(report: EmailUrlReport) -> list[UrlCard]:
-    """Une carte par lien, les plus graves d'abord (ordre d'origine conservé à gravité égale)."""
+    """One card per link, most severe first (original order preserved on ties)."""
     cards = []
     for analysis in report.analyses:
         indicators = tuple(
-            IndicatorView(i.id, i.severity, SEVERITY_LABELS_FR[i.severity], i.reason, i.caveat)
+            IndicatorView(
+                i.id,
+                i.severity,
+                _severity_label_en(i.severity),
+                i.reason,
+                i.caveat,
+            )
             for i in analysis.indicators
         )
         top = analysis.highest_severity
@@ -143,9 +179,12 @@ def url_cards(report: EmailUrlReport) -> list[UrlCard]:
                 title=_shorten(defang(analysis.host or analysis.url), MAX_TITLE_CHARS),
                 defanged_url=_shorten(defang(analysis.url), MAX_URL_CHARS),
                 severity=top,
-                severity_label=SEVERITY_LABELS_FR[top] if top else "aucun indicateur",
+                severity_label=_severity_label_en(top) if top else "no indicators",
                 indicators=indicators,
             )
+        )
+    cards.sort(key=lambda c: -SEVERITY_RANK[c.severity] if c.severity else 1)
+    return cards
         )
     cards.sort(key=lambda c: -SEVERITY_RANK[c.severity] if c.severity else 1)
     return cards
