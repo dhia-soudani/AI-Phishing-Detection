@@ -1,15 +1,15 @@
-"""Explicabilité : décomposition exacte du score d'une régression logistique sur TF-IDF.
+"""Explainability: exact decomposition of a logistic regression score on TF-IDF.
 
-Pour un email, le score brut du modèle vaut :
+For an email, the model's raw score is:
 
-    score brut = constante + somme, sur chaque terme de l'email, de (poids TF-IDF x coefficient)
+    raw score = intercept + sum, over each term of the email, of (TF-IDF weight x coefficient)
 
-La contribution de chaque terme à CET email est donc exacte (pas une estimation), et la somme
-des contributions plus la constante redonne le score du modèle. Cela décrit le calcul du modèle,
-pas la réalité du message : ce n'est ni une preuve ni une explication causale.
+The contribution of each term to THIS email is therefore exact (not an estimate), and the sum of
+the contributions plus the intercept gives back the model's score. This describes the model's
+calculation, not the reality of the message: it is neither proof nor a causal explanation.
 
-Les contributions sont exprimées dans l'unité du modèle (log-odds) : positives, elles poussent
-vers « suspicious » ; négatives, vers « legitimate ».
+Contributions are expressed in the model's unit (log-odds): positive ones push toward
+"suspicious", negative ones toward "legitimate".
 """
 from __future__ import annotations
 
@@ -22,12 +22,12 @@ from src.preprocessing import prepare_text
 
 DEFAULT_TOP_N = 8
 
-LIMITS_FR = (
-    "Cette explication décrit le calcul du modèle ; ce n'est ni une preuve, ni une cause.",
-    "Un mot absent du vocabulaire du modèle n'a aucun effet sur le score.",
-    "Un mot et la paire de mots qui le contient comptent séparément : leurs effets s'additionnent.",
-    "Le modèle a été entraîné sur des emails anglais anciens, surtout du spam.",
-    "Un mot peut peser fortement sans être plus fréquent dans une classe : le modèle combine tous les mots.",
+LIMITS = (
+    "This explanation describes the model's calculation; it is neither proof nor a cause.",
+    "A word that is not in the model's vocabulary has no effect on the score.",
+    "A word and the word pair that contains it count separately: their effects add up.",
+    "The model was trained on old English emails, mostly spam.",
+    "A word can weigh heavily without being more frequent in one class: the model combines all words.",
 )
 
 
@@ -39,19 +39,19 @@ class TermContribution:
 
 @dataclass(frozen=True)
 class Explanation:
-    intercept: float  # point de départ du modèle, indépendant du contenu
-    raw_score: float  # constante + somme des contributions (log-odds)
-    score: float  # sigmoïde du score brut : « score du modèle », non calibré
+    intercept: float  # the model's starting point, independent of the content
+    raw_score: float  # intercept + sum of contributions (log-odds)
+    score: float  # sigmoid of the raw score: the "model score", not calibrated
     top_suspicious: tuple[TermContribution, ...]
     top_legitimate: tuple[TermContribution, ...]
-    n_active_terms: int  # termes (mots ou paires) de l'email connus du modèle
-    n_words: int  # mots de l'email après préparation
-    n_known_words: int  # parmi eux, ceux que le vocabulaire du modèle contient
-    coverage: float  # n_known_words / n_words (0 si aucun mot)
+    n_active_terms: int  # terms (words or pairs) of the email known to the model
+    n_words: int  # words of the email after preparation
+    n_known_words: int  # among them, those in the model's vocabulary
+    coverage: float  # n_known_words / n_words (0 if there is no word)
 
 
 def sigmoid(value: float) -> float:
-    """Sigmoïde stable numériquement."""
+    """Numerically stable sigmoid."""
     if value >= 0:
         return 1.0 / (1.0 + math.exp(-value))
     z = math.exp(value)
@@ -62,7 +62,7 @@ def _steps(pipeline):
     try:
         tfidf, clf = pipeline.named_steps["tfidf"], pipeline.named_steps["clf"]
     except (AttributeError, KeyError) as error:
-        raise ValueError("Le modèle doit être un Pipeline avec les étapes 'tfidf' et 'clf'.") from error
+        raise ValueError("The model must be a Pipeline with 'tfidf' and 'clf' steps.") from error
     if list(clf.classes_) != [0, 1]:
         raise ValueError("Le classifieur doit avoir deux classes, 0 (legitimate) et 1 (suspicious).")
     return tfidf, clf
@@ -71,7 +71,7 @@ def _steps(pipeline):
 def term_contributions(pipeline, text) -> tuple[float, dict[str, float]]:
     """Renvoie (constante, {terme: contribution}) pour tous les termes connus de l'email.
 
-    `text` est le texte brut : il passe par `prepare_text`, comme à l'entraînement.
+    `text` is the raw text: it goes through `prepare_text`, as during training.
     """
     tfidf, clf = _steps(pipeline)
     row = tfidf.transform([prepare_text(text)])
@@ -85,7 +85,7 @@ def term_contributions(pipeline, text) -> tuple[float, dict[str, float]]:
 
 
 def vocabulary_coverage(pipeline, text) -> tuple[int, int]:
-    """Renvoie (mots connus du vocabulaire, mots au total) après préparation du texte."""
+    """Return (words known to the vocabulary, total words) after preparing the text."""
     tfidf, _ = _steps(pipeline)
     words = tfidf.build_tokenizer()(tfidf.build_preprocessor()(prepare_text(text)))
     known = sum(1 for word in words if word in tfidf.vocabulary_)
@@ -114,7 +114,7 @@ def explain_text(pipeline, text, top_n: int = DEFAULT_TOP_N) -> Explanation:
 
 
 def top_global_terms(pipeline, n: int = 20) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
-    """Termes aux coefficients les plus forts : (vers suspicious, vers legitimate)."""
+    """Terms with the strongest coefficients: (toward suspicious, toward legitimate)."""
     tfidf, clf = _steps(pipeline)
     coefficients = clf.coef_[0]
     names = tfidf.get_feature_names_out()
@@ -125,16 +125,16 @@ def top_global_terms(pipeline, n: int = 20) -> tuple[list[tuple[str, float]], li
 
 
 def format_explanation(explanation: Explanation) -> str:
-    """Texte lisible pour le terminal."""
+    """Readable text for the terminal."""
     lines = [
-        f"Score du modèle : {explanation.score:.3f}  (non calibré, ce n'est pas une probabilité)",
-        f"Constante du modèle : {explanation.intercept:+.2f}  (point de départ, indépendant du contenu)",
-        f"Mots reconnus par le modèle : {explanation.n_known_words} sur {explanation.n_words}"
+        f"Model score: {explanation.score:.3f}  (not calibrated, not a probability)",
+        f"Model constant: {explanation.intercept:+.2f}  (starting point, independent of the content)",
+        f"Words recognized by the model: {explanation.n_known_words} of {explanation.n_words}"
         f"  ({explanation.coverage:.0%})",
         "",
-        "Pousse vers « suspicious » :",
+        "Pushes toward \"suspicious\":",
     ]
-    lines += [f"  {c.contribution:+.2f}  {c.term}" for c in explanation.top_suspicious] or ["  (aucun terme)"]
-    lines += ["", "Pousse vers « legitimate » :"]
-    lines += [f"  {c.contribution:+.2f}  {c.term}" for c in explanation.top_legitimate] or ["  (aucun terme)"]
+    lines += [f"  {c.contribution:+.2f}  {c.term}" for c in explanation.top_suspicious] or ["  (no term)"]
+    lines += ["", "Pushes toward \"legitimate\":"]
+    lines += [f"  {c.contribution:+.2f}  {c.term}" for c in explanation.top_legitimate] or ["  (no term)"]
     return "\n".join(lines)

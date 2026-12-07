@@ -1,8 +1,8 @@
-"""Tests du module d'analyse d'URLs.
+"""Tests of the URL analysis module.
 
-Toutes les données de test utilisent des domaines réservés (example.com/net/org),
-des domaines de raccourcisseurs publics écrits seulement comme texte (jamais ouverts)
-et des adresses IP de documentation (192.0.2.x, 2001:db8::/32).
+All test data uses reserved domains (example.com/net/org), public URL-shortener
+domains written only as text (never opened) and documentation IP addresses
+(192.0.2.x, 2001:db8::/32).
 """
 from pathlib import Path
 
@@ -98,7 +98,7 @@ def test_no_truncation_flag_under_cap():
     assert analyze_email_urls("http://a.example.com http://b.example.com").truncated is False
 
 
-# --- URLs mal formées : jamais d'exception ------------------------------------
+# --- Malformed URLs: never an exception ---------------------------------------
 
 
 def test_malformed_urls_do_not_raise():

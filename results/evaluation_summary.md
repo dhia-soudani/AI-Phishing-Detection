@@ -1,4 +1,4 @@
-| Scénario | N test | Accuracy | F1 macro | Rappel suspicious | Précision suspicious | FP | FN | % suspicious réel | % suspicious prédit |
+| Scenario | N test | Accuracy | Macro F1 | Suspicious recall | Suspicious precision | FP | FN | % suspicious (actual) | % suspicious (predicted) |
 |---|---|---|---|---|---|---|---|---|---|
 | stratified | 20808 | 0.975 | 0.975 | 0.971 | 0.973 | 252 | 265 | 44.6% | 44.5% |
 | holdout_trec5 | 46322 | 0.826 | 0.826 | 0.972 | 0.711 | 7547 | 532 | 41.3% | 56.5% |

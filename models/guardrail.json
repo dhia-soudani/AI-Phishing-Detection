@@ -1,7 +1,7 @@
 {
   "min_words": 4,
   "min_coverage": 0.364,
-  "rule": "percentile 1 de la couverture et du nombre de mots sur les emails de test (min_words >= 3)",
+  "rule": "1st percentile of coverage and of word count on test emails (min_words >= 3)",
   "n_test_emails": 20808,
   "language_hint": {
     "adopted": false,
@@ -10,7 +10,7 @@
       "es": 0.052,
       "de": 0.05
     },
-    "rule": "percentile 99,5 des parts de mots-outils d'emails anglais ; adopté si détection du français >= 80 % et fausses alarmes <= 2 %",
+    "rule": "99.5th percentile of function-word shares of English emails; adopted if French detection >= 80% and false alarms <= 2%",
     "false_alarm_english": 0.0072,
     "detection": {
       "fr": 0.67,

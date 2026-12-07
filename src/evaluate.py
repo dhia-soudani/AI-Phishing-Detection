@@ -69,8 +69,8 @@ def save_confusion_matrix(y_true, y_pred, name: str) -> None:
 
 def write_summary(rows: list[dict]) -> None:
     header = (
-        "| Scénario | N test | Accuracy | F1 macro | Rappel suspicious | "
-        "Précision suspicious | FP | FN | % suspicious réel | % suspicious prédit |\n"
+        "| Scenario | N test | Accuracy | Macro F1 | Suspicious recall | "
+        "Suspicious precision | FP | FN | % suspicious (actual) | % suspicious (predicted) |\n"
         "|---|---|---|---|---|---|---|---|---|---|\n"
     )
     lines = [
@@ -109,13 +109,13 @@ def main() -> None:
 
         print(
             f"accuracy={metrics['accuracy']:.3f}  FP={metrics['fp']}  FN={metrics['fn']}  "
-            f"suspicious réel={metrics['true_suspicious_rate']:.1%}  "
-            f"prédit={metrics['pred_suspicious_rate']:.1%}"
+            f"actual suspicious={metrics['true_suspicious_rate']:.1%}  "
+            f"predicted={metrics['pred_suspicious_rate']:.1%}"
         )
 
     (RESULTS_DIR / "metrics.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
     write_summary(rows)
-    print("\nÉcrit dans results/ : metrics.json, evaluation_summary.md, confusion_*.png")
+    print("\nWritten to results/: metrics.json, evaluation_summary.md, confusion_*.png")
 
 
 if __name__ == "__main__":

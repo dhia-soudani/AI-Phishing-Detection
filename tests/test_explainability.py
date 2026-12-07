@@ -1,7 +1,7 @@
 import numpy as np
 
 from src.explainability import (
-    LIMITS_FR,
+    LIMITS,
     explain_text,
     format_explanation,
     sigmoid,
@@ -123,8 +123,8 @@ def test_a_model_without_the_expected_steps_is_rejected():
 
 def test_format_explanation_mentions_score_constant_and_coverage():
     text = format_explanation(explain_text(_model(), "free money click here"))
-    assert "Score du modèle" in text and "Constante" in text and "Mots reconnus" in text
+    assert "Model score" in text and "constant" in text and "Words recognized" in text
 
 
 def test_limits_are_provided_for_display():
-    assert len(LIMITS_FR) >= 3 and all(isinstance(item, str) and item for item in LIMITS_FR)
+    assert len(LIMITS) >= 3 and all(isinstance(item, str) and item for item in LIMITS)

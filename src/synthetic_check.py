@@ -1,4 +1,4 @@
-"""Sonde : scores du modèle sur des emails synthétiques (illustration, pas un benchmark)."""
+"""Probe: model scores on synthetic emails (an illustration, not a benchmark)."""
 from __future__ import annotations
 
 import json
@@ -34,18 +34,18 @@ def score_samples(pipeline, samples: list[dict]) -> pd.DataFrame:
 
 def main() -> None:
     if not MODEL_PATH.exists():
-        raise FileNotFoundError(f"{MODEL_PATH} introuvable. Lancez : python -m src.train_model")
+        raise FileNotFoundError(f"{MODEL_PATH} not found. Run: python -m src.train_model")
     pipeline = joblib.load(MODEL_PATH)
     result = score_samples(pipeline, load_samples())
 
     pd.set_option("display.width", 120)
     print(result.to_string(index=False))
-    print("\nScore moyen par catégorie (score du modèle, non calibré) :")
+    print("\nMean score per category (model score, not calibrated):")
     print(result.groupby("category")["score"].agg(["count", "mean", "min", "max"]).round(3))
 
     OUTPUT_PATH.parent.mkdir(exist_ok=True)
     result.to_csv(OUTPUT_PATH, index=False)
-    print(f"\nÉcrit : {OUTPUT_PATH}")
+    print(f"\nWritten: {OUTPUT_PATH}")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,5 @@
 from src.language_hint import (
-    LANGUAGE_NAMES_FR,
+    LANGUAGE_NAMES,
     STOPWORDS,
     detect_language_hint,
     stopword_ratios,
@@ -69,4 +69,4 @@ def test_a_few_foreign_words_inside_an_english_email_stay_below_the_threshold():
 
 
 def test_language_names_cover_every_supported_language():
-    assert set(LANGUAGE_NAMES_FR) == set(STOPWORDS)
+    assert set(LANGUAGE_NAMES) == set(STOPWORDS)

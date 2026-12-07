@@ -1,25 +1,26 @@
-"""Mesure la couverture du vocabulaire sur le dataset et fixe les seuils du garde-fou.
+"""Measure vocabulary coverage on the dataset and set the guardrail thresholds.
 
-Règle posée AVANT de voir les résultats (jamais réglée sur la sonde synthétique) :
-  - min_coverage = 1er percentile de la couverture sur les emails de TEST (non vus à l'entraînement) ;
-  - min_words    = max(3, 1er percentile du nombre de mots sur ces mêmes emails).
-Autrement dit : on ne refuse de noter qu'un texte plus « illisible » que 99 % des emails du dataset.
+Rule set BEFORE seeing the results (never tuned on the synthetic probe):
+  - min_coverage = 1st percentile of coverage on TEST emails (not seen during training);
+  - min_words    = max(3, 1st percentile of the word count on those same emails).
+In other words: we only refuse to score a text that is more "unreadable" than 99% of the
+dataset's emails.
 
-Le script mesure aussi, À TITRE D'INFORMATION, ce que le garde-fou fait des emails en anglais seul et
-des emails sans anglais (colonne « language », dont les valeurs ressemblent à « en », « en;en »,
-« ru », « tr;en »), ainsi que la part de mots-outils anglais (« the », « and », « you »...) dans chaque
-groupe. Ces chiffres ne servent PAS à régler les seuils. Limite : ces emails ont pu faire partie
-de l'entraînement, donc leur couverture est probablement surestimée.
+The script also measures, FOR INFORMATION ONLY, what the guardrail does with English-only emails and
+with emails containing no English (the "language" column, whose values look like "en", "en;en",
+"ru", "tr;en"), as well as the share of English function words ("the", "and", "you"...) in each
+group. These figures are NOT used to tune the thresholds. Limit: these emails may have been part
+of the training data, so their coverage is probably overestimated.
 
-Indice de langue (fr, es, de), règles posées avant de voir les résultats :
-  - seuil de chaque langue = percentile 99,5 de sa part de mots-outils sur un premier échantillon d'emails
-    en anglais seul (plancher de 0,05), jamais réglé sur la sonde ni sur un email particulier ;
-  - taux de fausses alarmes mesuré sur un SECOND échantillon d'emails en anglais seul ;
-  - adopté seulement si le français est détecté dans au moins 80 % des emails français du dataset ET si les
-    fausses alarmes restent à 2 % ou moins (avec au moins 100 emails français et 500 emails anglais de
-    contrôle). Sinon l'indice n'est pas utilisé par l'application.
+Language hint (fr, es, de), rules set before seeing the results:
+  - each language's threshold = 99.5th percentile of its function-word share on a first sample of
+    English-only emails (floor of 0.05), never tuned on the probe or on any particular email;
+  - false-alarm rate measured on a SECOND sample of English-only emails;
+  - adopted only if French is detected in at least 80% of the dataset's French emails AND the
+    false alarms stay at 2% or less (with at least 100 French emails and 500 English control
+    emails). Otherwise the hint is not used by the application.
 
-Écrit : models/guardrail.json (petit fichier, versionné).
+Writes: models/guardrail.json (small file, versioned).
 """
 from __future__ import annotations
 
@@ -63,14 +64,14 @@ def coverage_table(pipeline, texts) -> pd.DataFrame:
 
 
 def choose_thresholds(n_words, coverage) -> tuple[int, float]:
-    """Applique la règle fixée à l'avance : percentile 1 (couverture) et max(3, percentile 1) (mots)."""
+    """Apply the rule fixed in advance: percentile 1 (coverage) and max(3, percentile 1) (words)."""
     min_words = max(3, int(np.floor(np.percentile(n_words, PERCENTILE))))
     min_coverage = round(float(np.percentile(coverage, PERCENTILE)), 3)
     return min_words, min_coverage
 
 
 def refused_share(table: pd.DataFrame, min_words: int, min_coverage: float) -> float:
-    """Part des textes que le garde-fou refuserait de noter (même condition que predict.py)."""
+    """Share of texts the guardrail would refuse to score (same condition as predict.py)."""
     if table.empty:
         return 0.0
     refused = (table["n_words"] < min_words) | (table["coverage"] < min_coverage)
@@ -78,7 +79,7 @@ def refused_share(table: pd.DataFrame, min_words: int, min_coverage: float) -> f
 
 
 def _language_parts(language: pd.Series) -> pd.Series:
-    """Liste des langues détectées par email (« en;en » -> ['en', 'en']) ; None si inconnue."""
+    """List of languages detected per email ("en;en" -> ['en', 'en']); None if unknown."""
 
     def split(value):
         if not isinstance(value, str):
@@ -90,12 +91,12 @@ def _language_parts(language: pd.Series) -> pd.Series:
 
 
 def english_only_mask(language: pd.Series) -> pd.Series:
-    """True si toutes les langues détectées sont l'anglais (« en », « en;en », « en;en;en »)."""
+    """True if every detected language is English ("en", "en;en", "en;en;en")."""
     return _language_parts(language).map(lambda p: p is not None and set(p) == {"en"}).astype(bool)
 
 
 def non_english_mask(language: pd.Series) -> pd.Series:
-    """True si aucune des langues détectées n'est l'anglais (« ru », « ja;zh »). « tr;en » est exclu."""
+    """True if none of the detected languages is English ("ru", "ja;zh"). "tr;en" is excluded."""
     return _language_parts(language).map(lambda p: p is not None and "en" not in p).astype(bool)
 
 
@@ -123,8 +124,8 @@ def describe_group(pipeline, texts, min_words: int, min_coverage: float) -> dict
 
 def _line(name: str, info: dict) -> str:
     return (
-        f"  {name:<14s} n={info['n']:5d}  couverture médiane={info['median_coverage']:.2f}  "
-        f"refusés={info['refused']:.1%}  mots-outils p5/méd./p95="
+        f"  {name:<14s} n={info['n']:5d}  median coverage={info['median_coverage']:.2f}  "
+        f"refused={info['refused']:.1%}  function words p5/median/p95="
         f"{info['p5_function_words']:.2f}/{info['median_function_words']:.2f}/{info['p95_function_words']:.2f}"
     )
 
@@ -139,7 +140,7 @@ def choose_language_thresholds(ratio_rows: list[dict]) -> dict[str, float]:
 
 
 def detection_share(texts, thresholds: dict[str, float], lang: str | None = None) -> float:
-    """Part des textes où l'indice se déclenche (pour `lang` si précisé, sinon pour n'importe quelle langue)."""
+    """Share of texts where the hint triggers (for `lang` if given, otherwise for any language)."""
     texts = list(texts)
     if not texts:
         return 0.0
@@ -151,7 +152,7 @@ def detection_share(texts, thresholds: dict[str, float], lang: str | None = None
 
 
 def hint_adopted(fr_detection: float, false_alarm: float, n_french: int, n_english_eval: int) -> bool:
-    """Critère d'adoption fixé à l'avance, avec des effectifs minimaux pour que la mesure ait un sens."""
+    """Adoption criterion fixed in advance, with minimum sample sizes so the measurement is meaningful."""
     if n_french < HINT_MIN_FRENCH_EMAILS or n_english_eval < HINT_MIN_ENGLISH_EVAL:
         return False
     return fr_detection >= HINT_MIN_DETECTION and false_alarm <= HINT_MAX_FALSE_ALARM
@@ -163,7 +164,7 @@ def join_texts(frame: pd.DataFrame) -> pd.Series:
 
 def describe(values: pd.Series) -> str:
     q = np.percentile(values, [1, 5, 50])
-    return f"p1={q[0]:.3f}  p5={q[1]:.3f}  médiane={q[2]:.3f}"
+    return f"p1={q[0]:.3f}  p5={q[1]:.3f}  median={q[2]:.3f}"
 
 
 def main() -> None:
@@ -171,89 +172,89 @@ def main() -> None:
     from src.train_model import load_training_data, stratified_split
 
     if not MODEL_PATH.exists():
-        raise FileNotFoundError(f"{MODEL_PATH} introuvable. Lancez : python -m src.train_model")
+        raise FileNotFoundError(f"{MODEL_PATH} not found. Run: python -m src.train_model")
     pipeline = joblib.load(MODEL_PATH)
 
-    # 1. Emails de test (non vus à l'entraînement : même découpage que train_model)
+    # 1. Test emails (not seen during training: same split as train_model)
     _, test_df = stratified_split(load_training_data())
-    print(f"Emails de test : {len(test_df)}")
+    print(f"Test emails: {len(test_df)}")
     test_table = coverage_table(pipeline, test_df["text"])
-    print("Couverture (test)      :", describe(test_table["coverage"]))
-    print("Nombre de mots (test)  :", describe(test_table["n_words"]))
+    print("Coverage (test)        :", describe(test_table["coverage"]))
+    print("Word count (test)      :", describe(test_table["n_words"]))
     for label in (0, 1):
         sub = test_table[test_df["label"].to_numpy() == label]
-        print(f"  label {label}             : couverture {describe(sub['coverage'])}")
+        print(f"  label {label}             : coverage {describe(sub['coverage'])}")
 
     min_words, min_coverage = choose_thresholds(test_table["n_words"], test_table["coverage"])
-    print(f"\nSeuils retenus : min_words={min_words}  min_coverage={min_coverage}")
-    print(f"Part des emails de test refusés : {refused_share(test_table, min_words, min_coverage):.2%}")
+    print(f"\nThresholds chosen: min_words={min_words}  min_coverage={min_coverage}")
+    print(f"Share of test emails refused: {refused_share(test_table, min_words, min_coverage):.2%}")
 
-    print("\nPart refusée par le garde-fou, selon le label (emails de test) :")
+    print("\nShare refused by the guardrail, by label (test emails):")
     for label in (0, 1):
         sub = test_table[test_df["label"].to_numpy() == label]
         print(f"  label {label} : {refused_share(sub, min_words, min_coverage):.2%}")
 
-    # 2. Information : langues (non utilisées pour régler les seuils)
+    # 2. Information: languages (not used to tune the thresholds)
     raw = pd.read_parquet(RAW_PATH, columns=["subject", "body", "language"])
-    print("\nLangues du dataset (nombre d'emails) :")
+    print("\nDataset languages (number of emails):")
     print(raw["language"].value_counts(dropna=False).head(10).to_string())
     only_en, non_en = english_only_mask(raw["language"]), non_english_mask(raw["language"])
-    print(f"\nAnglais seul : {int(only_en.sum())} | sans anglais : {int(non_en.sum())} | "
-          f"mixtes ou inconnus : {int((~only_en & ~non_en).sum())}")
+    print(f"\nEnglish only: {int(only_en.sum())} | no English: {int(non_en.sum())} | "
+          f"mixed or unknown: {int((~only_en & ~non_en).sum())}")
 
     def texts_of(frame, n):
         sample = frame.sample(min(n, len(frame)), random_state=RANDOM_STATE)
         return (sample["subject"].fillna("") + " " + sample["body"].fillna("")).map(prepare_text)
 
-    print("\nGroupes de langues (échantillons ; information seulement) :")
-    print(_line("anglais seul", describe_group(pipeline, texts_of(raw[only_en], SAMPLE_SIZE), min_words, min_coverage)))
-    print(_line("sans anglais", describe_group(pipeline, texts_of(raw[non_en], SAMPLE_SIZE), min_words, min_coverage)))
+    print("\nLanguage groups (samples; information only):")
+    print(_line("English only", describe_group(pipeline, texts_of(raw[only_en], SAMPLE_SIZE), min_words, min_coverage)))
+    print(_line("no English", describe_group(pipeline, texts_of(raw[non_en], SAMPLE_SIZE), min_words, min_coverage)))
     top = raw.loc[non_en, "language"].str.lower().value_counts().head(TOP_LANGUAGES).index
     for lang in top:
         frame = raw[raw["language"].str.lower() == lang]
-        print(_line(f"langue « {lang} »", describe_group(pipeline, texts_of(frame, PER_LANGUAGE), min_words, min_coverage)))
-    print("(ces emails ont pu être vus à l'entraînement : la couverture est probablement surestimée)")
+        print(_line(f"language \"{lang}\"", describe_group(pipeline, texts_of(frame, PER_LANGUAGE), min_words, min_coverage)))
+    print("(these emails may have been seen during training: coverage is probably overestimated)")
 
-    # 3. Référence : la sonde synthétique (jamais utilisée pour fixer les seuils)
-    print("\nSonde synthétique, à titre de référence seulement :")
+    # 3. Reference: the synthetic probe (never used to set the thresholds)
+    print("\nSynthetic probe, for reference only:")
     samples = load_samples()
     probe = coverage_table(pipeline, [f"{s['subject']} {s['body']}" for s in samples])
     for sample, (_, row) in zip(samples, probe.iterrows()):
         refused = row["n_words"] < min_words or row["coverage"] < min_coverage
-        print(f"  {sample['id']:9s} mots={int(row['n_words']):3d}  couverture={row['coverage']:.2f}  "
-              f"{'REFUSÉ' if refused else 'noté'}")
+        print(f"  {sample['id']:9s} words={int(row['n_words']):3d}  coverage={row['coverage']:.2f}  "
+              f"{'REFUSED' if refused else 'scored'}")
 
-    # 4. Indice de langue (fr, es, de) : seuils sur l'échantillon A, fausses alarmes sur l'échantillon B
+    # 4. Language hint (fr, es, de): thresholds on sample A, false alarms on sample B
     english = raw[only_en]
     sample_a = english.sample(min(SAMPLE_SIZE, len(english)), random_state=RANDOM_STATE)
     rest = english.drop(sample_a.index)
     sample_b = rest.sample(min(SAMPLE_SIZE, len(rest)), random_state=RANDOM_STATE + 1)
     thresholds = choose_language_thresholds([stopword_ratios(t) for t in join_texts(sample_a)])
     false_alarm = detection_share(join_texts(sample_b), thresholds)
-    print("\nIndice de langue : seuils (percentile 99,5 des emails anglais, échantillon A) :", thresholds)
-    print(f"Fausses alarmes sur des emails anglais (échantillon B, {len(sample_b)} emails) : {false_alarm:.2%}")
+    print("\nLanguage hint: thresholds (99.5th percentile of English emails, sample A):", thresholds)
+    print(f"False alarms on English emails (sample B, {len(sample_b)} emails): {false_alarm:.2%}")
     detection = {}
     for lang in STOPWORDS:
         frame = raw[raw["language"].astype("string").str.lower() == lang]
         detection[lang] = detection_share(join_texts(frame), thresholds, lang) if len(frame) else None
         shown = "n/a" if detection[lang] is None else f"{detection[lang]:.1%}"
-        print(f"  détection « {lang} » : {shown} de {len(frame)} emails")
+        print(f"  detection \"{lang}\": {shown} of {len(frame)} emails")
     n_french = int((raw["language"].astype("string").str.lower() == "fr").sum())
     adopted = hint_adopted(detection.get("fr") or 0.0, false_alarm, n_french, len(sample_b))
-    print(f"Critère (français >= {HINT_MIN_DETECTION:.0%} et fausses alarmes <= {HINT_MAX_FALSE_ALARM:.0%}) : "
-          f"{'ATTEINT, indice adopté' if adopted else 'NON atteint, indice non utilisé'}")
+    print(f"Criterion (French >= {HINT_MIN_DETECTION:.0%} and false alarms <= {HINT_MAX_FALSE_ALARM:.0%}): "
+          f"{'MET, hint adopted' if adopted else 'NOT met, hint not used'}")
 
     GUARDRAIL_PATH.write_text(
         json.dumps(
             {
                 "min_words": min_words,
                 "min_coverage": min_coverage,
-                "rule": "percentile 1 de la couverture et du nombre de mots sur les emails de test (min_words >= 3)",
+                "rule": "1st percentile of coverage and of word count on test emails (min_words >= 3)",
                 "n_test_emails": int(len(test_df)),
                 "language_hint": {
                     "adopted": bool(adopted),
                     "thresholds": thresholds,
-                    "rule": "percentile 99,5 des parts de mots-outils d'emails anglais ; adopté si détection du français >= 80 % et fausses alarmes <= 2 %",
+                    "rule": "99.5th percentile of function-word shares of English emails; adopted if French detection >= 80% and false alarms <= 2%",
                     "false_alarm_english": round(false_alarm, 4),
                     "detection": {k: (None if v is None else round(v, 4)) for k, v in detection.items()},
                 },
@@ -263,7 +264,7 @@ def main() -> None:
         ),
         encoding="utf-8",
     )
-    print(f"\nÉcrit : {GUARDRAIL_PATH}")
+    print(f"\nWritten: {GUARDRAIL_PATH}")
 
 
 if __name__ == "__main__":

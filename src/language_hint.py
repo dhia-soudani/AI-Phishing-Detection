@@ -1,10 +1,12 @@
-"""Indice de langue : repère un texte probablement en français, espagnol ou allemand.
+"""Language hint: spot text that is probably French, Spanish or German.
 
-Méthode volontairement simple, sans dépendance : la part de « mots-outils » (le, la, des, de, und, el...)
-propres à chaque langue. Un texte anglais en contient très peu. Les seuils ne sont pas écrits à la
-main : ils sont mesurés sur le dataset par `src.measure_coverage` (percentile 99,5 des emails anglais)
-et enregistrés dans `models/guardrail.json`. Cet indice ne sert qu'à REFUSER de noter un texte que le
-modèle (anglais seulement) ne comprend pas ; il n'identifie pas toutes les langues.
+Deliberately simple method, with no dependency: the share of function words (le, la, des, de, und,
+el...) specific to each language. English text contains very few of them. The thresholds are not
+written by hand: they are measured on the dataset by `src.measure_coverage` (99.5th percentile of
+English emails) and stored in `models/guardrail.json`. This hint is only used to REFUSE to score
+a text that the model (English only) does not understand; it does not identify every language.
+
+Status: measured but NOT adopted (French detection below the pre-declared 80% criterion).
 """
 from __future__ import annotations
 
@@ -12,7 +14,7 @@ import re
 
 from src.preprocessing import prepare_text
 
-LANGUAGE_NAMES_FR = {"fr": "français", "es": "espagnol", "de": "allemand"}
+LANGUAGE_NAMES = {"fr": "French", "es": "Spanish", "de": "German"}
 
 STOPWORDS: dict[str, frozenset[str]] = {
     "fr": frozenset(
@@ -33,12 +35,12 @@ _WORD_RE = re.compile(r"[^\W\d_]+")
 
 
 def words_of(text) -> list[str]:
-    """Mots (lettres seulement) du texte préparé : liens masqués, minuscules."""
+    """Words (letters only) of the prepared text: links masked, lowercase."""
     return _WORD_RE.findall(prepare_text(text))
 
 
 def stopword_ratios(text) -> dict[str, float]:
-    """Part des mots du texte qui sont des mots-outils de chaque langue (0 si le texte n'a aucun mot)."""
+    """Share of the text's words that are function words of each language (0 if the text has no word)."""
     words = words_of(text)
     if not words:
         return {lang: 0.0 for lang in STOPWORDS}
@@ -46,9 +48,9 @@ def stopword_ratios(text) -> dict[str, float]:
 
 
 def detect_language_hint(text, thresholds: dict[str, float] | None) -> str | None:
-    """Renvoie « fr », « es » ou « de » si la part de mots-outils atteint le seuil de la langue, sinon None.
+    """Return "fr", "es" or "de" if the function-word share reaches the language's threshold, else None.
 
-    Si plusieurs langues dépassent leur seuil, celle qui le dépasse le plus l'emporte.
+    If several languages exceed their threshold, the one exceeding it the most wins.
     """
     if not thresholds:
         return None

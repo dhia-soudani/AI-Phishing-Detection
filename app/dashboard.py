@@ -46,8 +46,7 @@ def _clear() -> None:
 
 
 def render_banner(banner: ui.Banner) -> None:
-    box = st.warning if banner.kind == "warning" else st.info
-    box(f"**{banner.title}**\n\n{banner.detail}")
+    st.markdown(ui.verdict_html(banner), unsafe_allow_html=True)
 
 
 def render_model_tab(analysis) -> None:
@@ -56,13 +55,18 @@ def render_model_tab(analysis) -> None:
         st.write(ui.no_explanation_text(analysis))
         return
     st.caption(ui.constant_text(explanation))
+    scale = ui.explanation_scale(explanation)
     left, right = st.columns(2)
     with left:
-        st.markdown("**Pushes toward \"suspicious\"**")
-        st.table(ui.term_rows(explanation.top_suspicious))
+        st.markdown(
+            ui.terms_block_html('Pushes toward "suspicious"', explanation.top_suspicious, "suspicious", scale),
+            unsafe_allow_html=True,
+        )
     with right:
-        st.markdown("**Pushes toward \"legitimate\"**")
-        st.table(ui.term_rows(explanation.top_legitimate))
+        st.markdown(
+            ui.terms_block_html('Pushes toward "legitimate"', explanation.top_legitimate, "legitimate", scale),
+            unsafe_allow_html=True,
+        )
     st.caption(
         "The weights are exact for the model's calculation, but a single word is not a rule: "
         "the model combines all words."
@@ -70,16 +74,12 @@ def render_model_tab(analysis) -> None:
 
 
 def render_urls_tab(analysis) -> None:
-    st.write(ui.url_summary(analysis.url_report))
+    st.markdown(ui.summary_html(ui.url_summary(analysis.url_report)), unsafe_allow_html=True)
     for card in ui.url_cards(analysis.url_report):
         with st.expander(f"{card.title}: {card.severity_label}"):
             st.code(card.defanged_url, language=None)
             st.caption("Link made non-clickable (hxxp, [.]) for display.")
-            if not card.indicators:
-                st.write("No indicators on the shape of this link.")
-            for item in card.indicators:
-                st.markdown(f"**{item.id}** ({item.severity_label}): {item.reason}")
-                st.caption(f"Limit: {item.caveat}")
+            st.markdown(ui.indicators_html(card), unsafe_allow_html=True)
 
 
 def render_performance_section() -> None:
@@ -94,11 +94,12 @@ def render_performance_section() -> None:
 def render_analysis(analysis) -> None:
     render_banner(ui.build_banner(analysis))
     for warning in analysis.warnings:
-        st.warning(warning)
+        st.markdown(ui.notice_html(warning), unsafe_allow_html=True)
 
-    first, second = st.columns(2)
-    first.metric("Model score (not calibrated)", ui.score_text(analysis))
-    second.metric("Vocabulary coverage", ui.coverage_text(analysis))
+    first, second, third = st.columns(3)
+    first.markdown(ui.score_card_html(analysis), unsafe_allow_html=True)
+    second.markdown(ui.coverage_card_html(analysis), unsafe_allow_html=True)
+    third.markdown(ui.links_card_html(analysis.url_report), unsafe_allow_html=True)
 
     tab_model, tab_urls, tab_limits = st.tabs(["Model", "Links", "Limits"])
     with tab_model:
@@ -106,25 +107,25 @@ def render_analysis(analysis) -> None:
     with tab_urls:
         render_urls_tab(analysis)
     with tab_limits:
-        for limit in analysis.limits:
-            st.markdown(f"- {limit}")
+        st.markdown(ui.limits_html(analysis.limits), unsafe_allow_html=True)
 
 
 def main() -> None:
     st.set_page_config(page_title="AI Phishing Detection", layout="wide")
-    st.title("AI Phishing Detection: triage aid")
-    st.caption(ui.HEADER_CAPTION)
-    st.info(ui.ENGLISH_NOTICE)
+    st.markdown(f"<style>{ui.CSS}</style>", unsafe_allow_html=True)
+    st.markdown(ui.hero_html("AI Phishing Detection: triage aid", ui.HEADER_CAPTION), unsafe_allow_html=True)
+    st.markdown(ui.notice_html(ui.ENGLISH_NOTICE), unsafe_allow_html=True)
 
     with st.sidebar:
         st.header("Fictional examples")
         st.selectbox(
             "Load an example", [NO_EXAMPLE] + list(SAMPLES), key="example_choice", on_change=_load_example
         )
-        st.caption(ui.PRIVACY_NOTE)
+        st.markdown(ui.note_html(ui.PRIVACY_NOTE), unsafe_allow_html=True)
 
     st.session_state.setdefault("email_text", "")
-    text = st.text_area("Paste the text of an email (subject and body)", key="email_text", height=260)
+    st.text_area("Paste the text of an email (subject and body)", key="email_text", height=260)
+    text = st.session_state["email_text"]
 
     left, right = st.columns([1, 5])
     analyze = left.button("Analyze", type="primary")
@@ -139,10 +140,6 @@ def main() -> None:
         render_analysis(analyze_email(text, pipeline=model))
 
     render_performance_section()
-
-
-main()
-        render_analysis(analyze_email(text, pipeline=model))
 
 
 main()

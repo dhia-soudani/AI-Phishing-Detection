@@ -14,12 +14,12 @@ def test_identical_rows_have_no_category():
 
 def test_trailing_question_mark_is_reported_by_character_only():
     categories = categorize_row("http://a.example.com/x?")
-    assert list(categories) == ["extracteur coupe avant le caractère '?'"]
+    assert list(categories) == ["extractor cuts before character '?'"]
 
 
 def test_link_embedded_in_longer_token_is_reported():
     categories = categorize_row("href=http://a.example.com/x")
-    assert list(categories) == ["lien intégré dans un élément plus long (précédé de '=')"]
+    assert list(categories) == ["link embedded in a longer item (preceded by '=')"]
 
 
 def test_duplicates_collapsed_by_normalization_are_not_real_losses():
@@ -45,9 +45,9 @@ def test_suffix_shapes_show_only_the_cut_part():
 
 def test_brand_hits_name_the_brand_and_where_it_appears():
     text = "https://paypal.verify.example.net/ https://www.example.com/ https://secure-paypal.com/"
-    assert brand_hits(text) == {"paypal (sous-domaine)": 1, "paypal (domaine principal)": 1}
+    assert brand_hits(text) == {"paypal (subdomain)": 1, "paypal (main domain)": 1}
 
 
 def test_longest_matching_prefix_is_chosen_whatever_the_set_order():
     categories = categorize_row("http://a.example.com/p) http://a.example.com)")
-    assert dict(categories) == {"extracteur coupe avant le caractère ')'": 2}
+    assert dict(categories) == {"extractor cuts before character ')'": 2}

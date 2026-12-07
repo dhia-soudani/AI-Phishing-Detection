@@ -1,11 +1,11 @@
-"""Analyse statique des URLs d'un email : extraction et indicateurs explicables.
+"""Static URL analysis for an email: extraction and explainable indicators.
 
-Ce module ne fait que lire du texte. Il n'ouvre aucun lien, ne résout aucun nom
-de domaine et n'utilise aucune bibliothèque réseau. Il doit être appelé sur le
-texte BRUT de l'email (pas sur la sortie de `prepare_text`, qui masque les liens).
+This module only reads text. It opens no link, resolves no domain name and uses no
+network library. It must be called on the RAW email text (not on the output of
+`prepare_text`, which masks links).
 
-Les gravités et les listes (marques, raccourcisseurs, extensions) sont des choix
-éditoriaux documentés, pas des mesures : voir `results/` pour les limites.
+Severities and lists (brands, shorteners, extensions) are documented editorial
+choices, not measurements: see `results/` for the limits.
 """
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ MAX_URLS = 50
 LONG_URL_CHARS = 100
 
 SEVERITY_RANK = {"info": 0, "low": 1, "medium": 2, "high": 3}
-SEVERITY_LABELS_FR = {"info": "info", "low": "faible", "medium": "moyenne", "high": "élevée"}
+SEVERITY_LABELS = {"info": "info", "low": "low", "medium": "medium", "high": "high"}
 
-# --- Listes locales (choix éditoriaux, volontairement courtes) -------------------
+# --- Local lists (editorial choices, deliberately short) -------------------------
 
 SHORTENERS = frozenset(
     {
@@ -40,11 +40,11 @@ BRANDS = frozenset(
     }
 )
 
-# Marques dont le nom est aussi un mot courant : cherchées seulement comme sous-domaine exact
-# (« orange.exemple.net »), jamais dans un nom à tirets (« orange-county-... »).
+# Brands whose name is also a common word: looked up only as an exact subdomain
+# ("orange.example.net"), never inside a hyphenated name ("orange-county-...").
 AMBIGUOUS_BRANDS = frozenset({"orange"})
 
-# Domaines principaux légitimes connus qui contiennent un nom de marque (liste non exhaustive).
+# Known legitimate registered domains that contain a brand name (not exhaustive).
 BRAND_OWN_DOMAINS: dict[str, frozenset[str]] = {
     "amazon": frozenset({"media-amazon.com", "ssl-images-amazon.com", "amazon-adsystem.com"}),
     "outlook": frozenset({"office365.com", "office.com", "live.com"}),
@@ -59,7 +59,7 @@ UNUSUAL_TLDS = frozenset(
     }
 )
 
-# Secondes niveaux courants (approximation de la liste des suffixes publics).
+# Common second-level labels (approximation of the public suffix list).
 _SECOND_LEVELS = frozenset({"co", "com", "org", "net", "gov", "edu", "ac", "or", "ne", "go"})
 
 _CREDENTIAL_RE = re.compile(r"(?i)(?:log-?in|sign-?in|verify|update|secure)")
@@ -75,83 +75,83 @@ _DEFANG_SUBSTITUTIONS = (
     (re.compile(r"\[:\]"), ":"),
 )
 
-# --- Catalogue des indicateurs : id -> (gravité, explication, limite) ------------
+# --- Indicator catalog: id -> (severity, explanation, limit) ---------------------
 
 _CATALOG: dict[str, tuple[str, str, str]] = {
     "ip_host": (
         "high",
-        "L'adresse du site est une adresse IP et non un nom de domaine.",
-        "Certains services internes ou de test légitimes utilisent une adresse IP.",
+        "The site address is an IP address rather than a domain name.",
+        "Some legitimate internal or test services use an IP address.",
     ),
     "userinfo_at": (
         "high",
-        "Le lien contient un « @ » avant le site : ce qui précède le « @ » est ignoré "
-        "par le navigateur, et peut imiter un autre site.",
-        "Très rare dans les liens légitimes, mais pas impossible.",
+        "The link contains an \"@\" before the site: whatever precedes the \"@\" is ignored "
+        "by the browser and can imitate another site.",
+        "Very rare in legitimate links, but not impossible.",
     ),
     "punycode_idn": (
         "medium",
-        "Le nom de domaine utilise des caractères internationaux ou un codage « xn-- », "
-        "qui peuvent imiter visuellement un autre nom.",
-        "Des noms de domaine internationaux légitimes existent.",
+        "The domain name uses international characters or an \"xn--\" encoding, "
+        "which can visually imitate another name.",
+        "Legitimate internationalized domain names exist.",
     ),
     "url_shortener": (
         "medium",
-        "Le lien passe par un service de raccourcissement qui masque la destination réelle.",
-        "L'usage de raccourcisseurs est courant dans des messages légitimes.",
+        "The link goes through a URL shortening service that hides the real destination.",
+        "URL shorteners are common in legitimate messages.",
     ),
     "brand_in_subdomain": (
         "medium",
-        "Le nom d'une marque connue apparaît dans le lien, mais le domaine principal "
-        "n'est pas celui de cette marque.",
-        "Liste de marques courte et incomplète ; l'extension (.com, .fr...) n'est pas vérifiée ; "
-        "quelques domaines légitimes connus sont exclus, pas tous.",
+        "The name of a well-known brand appears in the link, but the main domain "
+        "is not that brand's.",
+        "Short and incomplete brand list; the extension (.com, .fr...) is not checked; "
+        "some well-known legitimate domains are excluded, not all.",
     ),
     "encoded_host": (
         "medium",
-        "Le nom du site contient des caractères codés (%xx), ce qui peut masquer son vrai nom.",
-        "Rare en usage normal, mais certains outils génèrent ce format.",
+        "The site name contains encoded characters (%xx), which can hide its real name.",
+        "Rare in normal use, but some tools generate this format.",
     ),
     "many_subdomains": (
         "low",
-        "Le nom du site comporte de nombreux niveaux de sous-domaines.",
-        "Approximation sans liste officielle des suffixes ; des sites légitimes en ont beaucoup.",
+        "The site name has many subdomain levels.",
+        "Approximation without the official suffix list; legitimate sites can have many.",
     ),
     "no_https": (
         "low",
-        "Le lien utilise http et non https : la connexion n'est pas chiffrée.",
-        "Beaucoup de sites légitimes anciens utilisent encore http.",
+        "The link uses http rather than https: the connection is not encrypted.",
+        "Many older legitimate sites still use http.",
     ),
     "unusual_tld": (
         "low",
-        "L'extension du domaine fait partie d'une courte liste d'extensions souvent "
-        "choisies pour des sites jetables.",
-        "Liste subjective, non mesurée ; de nombreux sites légitimes utilisent ces extensions.",
+        "The domain extension is in a short list of extensions often "
+        "chosen for throwaway sites.",
+        "Subjective, unmeasured list; many legitimate sites use these extensions.",
     ),
     "nonstandard_port": (
         "low",
-        "Le lien précise un port réseau inhabituel (autre que 80 ou 443).",
-        "Des applications légitimes utilisent d'autres ports.",
+        "The link specifies an unusual network port (other than 80 or 443).",
+        "Legitimate applications use other ports.",
     ),
     "redirect_param": (
         "low",
-        "Le lien contient une autre adresse web dans ses paramètres (redirection possible).",
-        "Les liens de suivi et de connexion légitimes font souvent cela.",
+        "The link contains another web address in its parameters (possible redirection).",
+        "Legitimate tracking and sign-in links often do this.",
     ),
     "hyphen_heavy": (
         "info",
-        "Le nom du site contient beaucoup de tirets, ou le lien est très long.",
-        "Indice très faible, fréquent dans des liens légitimes.",
+        "The site name contains many hyphens, or the link is very long.",
+        "Very weak hint, common in legitimate links.",
     ),
     "credential_words": (
         "info",
-        "Le chemin du lien contient un mot lié à la connexion ou à la vérification.",
-        "Ces mots sont très fréquents dans des liens légitimes.",
+        "The link path contains a word related to signing in or verification.",
+        "These words are very common in legitimate links.",
     ),
     "unreadable_url": (
         "low",
-        "Le lien a une structure invalide et n'a pas pu être analysé.",
-        "Peut venir d'une faute de frappe ou d'un texte tronqué.",
+        "The link has an invalid structure and could not be analyzed.",
+        "May come from a typo or from truncated text.",
     ),
 }
 
@@ -205,14 +205,14 @@ def _indicator(indicator_id: str, detail: str = "") -> Indicator:
 
 
 def refang(text: str) -> str:
-    """Remet en forme normale les liens « défanguées » (hxxp, [.]) pour l'analyse seule."""
+    """Restore "defanged" links (hxxp, [.]) to normal form, for analysis only."""
     for pattern, replacement in _DEFANG_SUBSTITUTIONS:
         text = pattern.sub(replacement, text)
     return text
 
 
 def _strip_trailing(url: str) -> str:
-    """Retire la ponctuation collée à la fin d'un lien, en gardant les parenthèses équilibrées."""
+    """Remove punctuation stuck to the end of a link, keeping balanced parentheses."""
     while url:
         last = url[-1]
         if last in ".,;:!?":
@@ -229,7 +229,7 @@ def _strip_trailing(url: str) -> str:
 
 
 def extract_urls(text) -> tuple[list[str], int]:
-    """Renvoie (urls uniques dans l'ordre, nombre d'urls uniques avant plafonnement)."""
+    """Return (unique urls in order, number of unique urls before the cap)."""
     if not isinstance(text, str) or not text.strip():
         return [], 0
     seen: dict[str, None] = {}
@@ -241,7 +241,7 @@ def extract_urls(text) -> tuple[list[str], int]:
     return unique[:MAX_URLS], len(unique)
 
 
-# --- Analyse d'une URL ------------------------------------------------------------
+# --- Analysis of a single URL ------------------------------------------------------
 
 
 def _is_ip_host(host: str) -> bool:
@@ -250,12 +250,12 @@ def _is_ip_host(host: str) -> bool:
         return True
     except ValueError:
         pass
-    # Formes décimale, hexadécimale ou octale acceptées par certains navigateurs.
+    # Decimal, hexadecimal or octal forms accepted by some browsers.
     return bool(_NUMERIC_HOST_RE.match(host))
 
 
 def _split_host(host: str) -> tuple[list[str], list[str]]:
-    """Sépare (sous-domaines, domaine principal). Approximation sans liste des suffixes."""
+    """Split into (subdomains, registered domain). Approximation without the suffix list."""
     labels = host.rstrip(".").split(".")
     size = 2
     if len(labels) >= 3 and labels[-2] in _SECOND_LEVELS and len(labels[-1]) == 2:
@@ -293,7 +293,7 @@ def _decoded(value: str) -> str:
 
 
 def analyze_url(url: str) -> UrlAnalysis:
-    """Analyse statique d'une URL. Ne lève jamais d'exception sur une entrée mal formée."""
+    """Static analysis of one URL. Never raises an exception on malformed input."""
     explicit_scheme = bool(_SCHEME_RE.match(url))
     try:
         parts = urlsplit(url if explicit_scheme else "http://" + url)
@@ -325,7 +325,7 @@ def analyze_url(url: str) -> UrlAnalysis:
         if brands:
             found.append(_indicator("brand_in_subdomain", ", ".join(brands)))
         if len(subdomains) >= 4:
-            found.append(_indicator("many_subdomains", f"{len(subdomains)} niveaux"))
+            found.append(_indicator("many_subdomains", f"{len(subdomains)} levels"))
         if labels[-1] in UNUSUAL_TLDS:
             found.append(_indicator("unusual_tld", f".{labels[-1]}"))
         if host.count("-") >= 3 or len(url) > LONG_URL_CHARS:
@@ -345,7 +345,7 @@ def analyze_url(url: str) -> UrlAnalysis:
 
 
 def analyze_email_urls(text) -> EmailUrlReport:
-    """Extrait et analyse les URLs d'un email (texte brut). Aucun accès réseau."""
+    """Extract and analyze the URLs of an email (raw text). No network access."""
     urls, total_unique = extract_urls(text)
     analyses = tuple(analyze_url(u) for u in urls)
     return EmailUrlReport(analyses, total_unique, truncated=total_unique > len(urls))

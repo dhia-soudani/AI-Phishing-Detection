@@ -1,25 +1,25 @@
-# Validation de l'extracteur d'URLs sur la colonne `urls` du dataset
+# Validation of the URL extractor on the dataset's `urls` column
 
-Échantillon : 20000 lignes ayant des liens (graine 42, max 20000).
+Sample: 20000 rows with links (seed 42, max 20000).
 
-## Robustesse et cohérence
-- Lignes traitées sans exception : 20000
-- Extraction identique à la découpe naïve : 19355
-- Lignes avec écart : 528 (liens manquants : 844, liens en plus : 770)
-- Lignes de plus de 50 liens (plafonnées, non comparées) : 117
+## Robustness and consistency
+- Rows processed without exception: 20000
+- Extraction identical to the naive split: 19355
+- Rows with a difference: 528 (missing links: 844, extra links: 770)
+- Rows with more than 50 links (capped, not compared): 117
 
-Éléments de la colonne ignorés car sans http(s):// ni www. (schéma ou « sans schéma ») :
+Column items ignored because they have no http(s):// or www. (scheme or "no scheme"):
 - file : 111
 - ftp : 39
 - http : 5
 
-## Fréquence des indicateurs (part des emails contenant au moins un lien)
-Descriptif uniquement : le label 1 recouvre surtout du spam ancien, et ces liens datent
-des années 2000. Ce n'est pas une mesure de performance des indicateurs.
+## Indicator frequency (share of emails containing at least one link)
+Descriptive only: label 1 is mostly old spam, and these links date from the
+2000s. This is not a measure of the indicators' performance.
 
-Emails avec lien : label 0 = 7666, label 1 = 12294
+Emails with a link: label 0 = 7666, label 1 = 12294
 
-| Indicateur | % label 0 | % label 1 |
+| Indicator | % label 0 | % label 1 |
 |---|---|---|
 | brand_in_subdomain | 0.2% | 0.1% |
 | credential_words | 0.7% | 0.9% |
@@ -36,12 +36,12 @@ Emails avec lien : label 0 = 7666, label 1 = 12294
 | url_shortener | 0.1% | 0.0% |
 | userinfo_at | 0.0% | 0.1% |
 
-Gravité la plus haute par email (part des emails avec lien) :
+Highest severity per email (share of emails with a link):
 
-| Gravité | % label 0 | % label 1 |
+| Severity | % label 0 | % label 1 |
 |---|---|---|
 | high | 0.3% | 1.7% |
 | medium | 0.2% | 3.6% |
 | low | 99.0% | 94.7% |
 | info | 0.2% | 0.0% |
-| aucun | 0.2% | 0.0% |
+| none | 0.2% | 0.0% |

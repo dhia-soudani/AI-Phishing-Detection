@@ -65,7 +65,7 @@ def test_unreadable_text_gets_no_score_but_links_are_still_analyzed():
     result = analyze_email("zzqx qwvk bonjour merci http://192.0.2.1/login", pipeline=_model(), guardrail=STRICT)
     assert result.status == STATUS_INSUFFICIENT
     assert result.label is None and result.score is None and result.explanation is None
-    assert "non prise en charge" in result.status_message
+    assert "unsupported language" in result.status_message
     ids = {i.id for a in result.url_report.analyses for i in a.indicators}
     assert "ip_host" in ids
 
@@ -94,14 +94,14 @@ def test_long_text_is_truncated_with_a_warning_and_the_tail_is_not_analyzed():
     assert len(text) > MAX_CHARS
     result = analyze_email(text, pipeline=_model(), guardrail=STRICT)
     assert result.truncated is True
-    assert any("tronqué" in w for w in result.warnings)
+    assert any("truncated" in w for w in result.warnings)
     assert result.n_chars == len(text)
-    assert result.url_report.analyses == ()  # le lien est après la coupure
+    assert result.url_report.analyses == ()  # the link is after the cut
 
 
 def test_text_under_the_limit_is_not_truncated():
     result = analyze_email("free money click here", pipeline=_model(), guardrail=STRICT)
-    assert result.truncated is False and not any("tronqué" in w for w in result.warnings)
+    assert result.truncated is False and not any("truncated" in w for w in result.warnings)
 
 
 def test_the_result_does_not_keep_the_email_text():
@@ -121,7 +121,7 @@ def test_same_input_gives_the_same_output():
 
 def test_provisional_guardrail_is_announced_in_the_warnings():
     result = analyze_email("win free money now click here", pipeline=_model(), guardrail=PROVISIONAL_GUARDRAIL)
-    assert any("provisoires" in w for w in result.warnings)
+    assert any("provisional" in w for w in result.warnings)
 
 
 def test_load_guardrail_reads_a_measured_file(tmp_path):
@@ -158,7 +158,7 @@ def test_french_text_is_refused_by_the_language_hint_but_links_are_still_analyze
     result = analyze_email(FRENCH + " http://192.0.2.1/login", pipeline=_model(), guardrail=WITH_LANGUAGE)
     assert result.status == STATUS_LANGUAGE
     assert result.label is None and result.score is None and result.explanation is None
-    assert "français" in result.status_message and "anglais" in result.status_message
+    assert "French" in result.status_message and "English" in result.status_message
     assert {i.id for a in result.url_report.analyses for i in a.indicators} >= {"ip_host"}
 
 

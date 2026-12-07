@@ -1,4 +1,4 @@
-"""Entraînement du pipeline TF-IDF + Logistic Regression."""
+"""Training of the TF-IDF + Logistic Regression pipeline."""
 
 from __future__ import annotations
 
@@ -52,12 +52,12 @@ def build_pipeline() -> Pipeline:
 def load_data(path: Path = PROCESSED_PATH) -> pd.DataFrame:
     if not path.exists():
         raise FileNotFoundError(
-            f"{path} introuvable. Lancez d'abord : python -m src.preprocessing"
+            f"{path} not found. Run first: python -m src.preprocessing"
         )
     return pd.read_parquet(path)
 
 def load_training_data(path: Path = PROCESSED_PATH) -> pd.DataFrame:
-    """Données d'entraînement : jetons retirés, puis dédoublonnage (avant tout split)."""
+    """Training data: tokens removed, then de-duplicated (before any split)."""
     df = load_data(path).copy()
     df["text"] = df["text"].map(strip_tokens)
     return dedupe_texts(df[df["text"] != ""])
@@ -69,7 +69,7 @@ def evaluate(pipeline: Pipeline, x_test, y_test) -> None:
 
 
 def stratified_split(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Split 80/20 stratifié sur source + label, reproductible."""
+    """Reproducible 80/20 split, stratified on source + label."""
     strata = df["source"].astype(str) + "_" + df["label"].astype(str)
     return train_test_split(
         df, test_size=TEST_SIZE, stratify=strata, random_state=RANDOM_STATE
@@ -80,11 +80,11 @@ def run_stratified(df: pd.DataFrame) -> None:
     train_df, test_df = stratified_split(df)
     x_train, y_train = train_df["text"], train_df["label"]
     x_test, y_test = test_df["text"], test_df["label"]
-    print(f"Entraînement : {len(x_train)} emails | Test : {len(x_test)} emails")
+    print(f"Training: {len(x_train)} emails | Test: {len(x_test)} emails")
 
     pipeline = build_pipeline()
     pipeline.fit(x_train, y_train)
-    print("\n=== Évaluation : split stratifié (aléatoire) ===")
+    print("\n=== Evaluation: stratified (random) split ===")
     evaluate(pipeline, x_test, y_test)
 
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
@@ -95,24 +95,24 @@ def run_stratified(df: pd.DataFrame) -> None:
         "n_train": len(x_train),
         "n_test": len(x_test),
         "sklearn_version": sklearn.__version__,
-        "texte préparé par src.preprocessing.prepare_text": "texte normalisé par src.preprocessing.normalize_text",
+        "text prepared by src.preprocessing.prepare_text": "texte normalisé par src.preprocessing.normalize_text",
     }
     META_PATH.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
-    print(f"\nModèle sauvegardé : {MODEL_PATH}")
+    print(f"\nModel saved: {MODEL_PATH}")
 
 
 def run_source_holdout(df: pd.DataFrame, holdout: str) -> None:
     sources = sorted(df["source"].unique())
     if holdout not in sources:
-        raise ValueError(f"Source inconnue '{holdout}'. Choix : {sources}")
+        raise ValueError(f"Unknown source '{holdout}'. Choices: {sources}")
     train = df[df["source"] != holdout]
     test = df[df["source"] == holdout]
     train_sources = sorted(set(sources) - {holdout})
     print(f"Entraînement sur {train_sources} : {len(train)} emails")
-    print(f"Test sur {holdout} : {len(test)} emails")
+    print(f"Testing on {holdout}: {len(test)} emails")
     pipeline = build_pipeline()
     pipeline.fit(train["text"], train["label"])
-    print(f"\n=== Évaluation : source retenue = {holdout} (rien n'est sauvegardé) ===")
+    print(f"\n=== Evaluation: held-out source = {holdout} (nothing is saved) ===")
     evaluate(pipeline, test["text"], test["label"])
 
 
@@ -120,7 +120,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--holdout",
-        help="Source à garder pour le test (ex. trec7). Sans cette option : split stratifié + sauvegarde.",
+        help="Source to hold out for testing (e.g. trec7). Without this option: stratified split + save.",
     )
     args = parser.parse_args()
     df = load_training_data()

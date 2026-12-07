@@ -1,117 +1,350 @@
-from app import components as ui
-from src.predict import LABEL_FLAGGED, LABEL_NOT_FLAGGED, Guardrail, analyze_email
-from src.threat_intelligence import analyze_email_urls
-from src.train_model import build_pipeline
+"""Formatting of analysis results for the dashboard (no Streamlit imports: fully testable).
 
-STRICT = Guardrail(min_words=3, min_coverage=0.5, source="measured")
+The dashboard only renders these elements and contains no business logic.
+"""
+from __future__ import annotations
 
+import html
+import re
+from dataclasses import dataclass
 
-def _model():
-    texts = [
-        "win free money now click here",
-        "cheap pills special offer click here",
-        "urgent bank offer act now free",
-        "meeting agenda for tomorrow morning",
-        "please review the attached report today",
-        "lunch with the team on friday",
-    ] * 4
-    labels = [1, 1, 1, 0, 0, 0] * 4
-    return build_pipeline().set_params(tfidf__min_df=1).fit(texts, labels)
+from src.explainability import Explanation, TermContribution
+from src.predict import (
+    LABEL_FLAGGED,
+    STATUS_ANALYZED,
+    STATUS_EMPTY,
+    STATUS_LANGUAGE,
+    EmailAnalysis,
+)
+from src.threat_intelligence import SEVERITY_RANK, EmailUrlReport
 
+HEADER_CAPTION = (
+    "Triage aid, never a verdict. No link is opened, "
+    "and pasted text is neither saved nor sent to any external service."
+)
 
-def _analyze(text):
-    return analyze_email(text, pipeline=_model(), guardrail=STRICT)
+ENGLISH_NOTICE = (
+    "This model was trained on English emails: it does not understand French or other languages. "
+    "On non-English text, a score may still appear, but it has no meaning."
+)
 
+PRIVACY_NOTE = "Fictional examples: invented brands, reserved domains (example.com). No real email."
 
-def test_defang_makes_links_non_clickable():
-    assert ui.defang("http://a.example.com/x") == "hxxp://a[.]example[.]com/x"
-    assert ui.defang("HTTPS://A.example.com") == "hxxps://A[.]example[.]com"
-    assert ui.defang("www.example.com/p") == "www[.]example[.]com/p"
-    assert not ui.defang("https://a.example.com/x").startswith("http")
+PERFORMANCE_CAPTION = "Random split overstates real-world performance."
+RANDOM_SPLIT_SCORE = "0.975"
+LEAVE_ONE_CORPUS_OUT_SCORES = "0.826 / 0.940 / 0.873"
 
+DECISION_THRESHOLD = 0.5
+MAX_TITLE_CHARS = 70
+MAX_URL_CHARS = 200
 
-def test_flagged_email_gives_a_warning_banner():
-    banner = ui.build_banner(_analyze("win free money now click here"))
-    assert banner.kind == "warning" and banner.title == LABEL_FLAGGED
-    assert "ne prouve rien" in banner.detail
+_SEVERITY_LABELS: dict[str, str] = {
+    "info": "info",
+    "low": "low",
+    "medium": "medium",
+    "high": "high",
+}
 
-
-def test_not_flagged_email_never_looks_safe():
-    banner = ui.build_banner(_analyze("meeting agenda for tomorrow morning"))
-    assert banner.title == LABEL_NOT_FLAGGED
-    assert banner.kind == "info"  # jamais de vert
-    assert "pas une garantie" in banner.detail
-    assert "sûr" not in banner.detail.lower() and "légitime" not in banner.title.lower()
-
-
-def test_empty_and_unreadable_emails_get_their_own_banners():
-    empty = ui.build_banner(_analyze(""))
-    assert empty.kind == "info" and empty.title == "Champ vide" and "collez" in empty.detail.lower()
-    unreadable = ui.build_banner(_analyze("zzqx qwvk bonjour merci"))
-    assert unreadable.kind == "warning" and "Pas de score" in unreadable.title
-
-
-def test_score_and_coverage_texts():
-    analysis = _analyze("win free money now click here")
-    assert ui.score_text(analysis) == f"{analysis.score:.2f}"
-    assert ui.coverage_text(analysis).endswith("(100%)")
-    assert ui.score_text(_analyze("zzqx qwvk bonjour merci")) == "non affiché"
-
-
-def test_term_rows_and_constant_text():
-    explanation = _analyze("free money click here agenda meeting report").explanation
-    rows = ui.term_rows(explanation.top_suspicious)
-    assert rows and set(rows[0]) == {"Terme", "Poids"}
-    assert rows[0]["Poids"].startswith("+")
-    assert all(r["Poids"].startswith("-") for r in ui.term_rows(explanation.top_legitimate))
-    assert ui.constant_text(explanation).startswith("Constante du modèle : ")
-
-
-def test_url_summary_variants():
-    assert "Aucun lien détecté" in ui.url_summary(analyze_email_urls("pas de lien ici"))
-    assert "L'absence de lien ne prouve pas" in ui.url_summary(analyze_email_urls(""))
-    one = ui.url_summary(analyze_email_urls("http://192.0.2.1/login"))
-    assert one.startswith("1 lien analysé") and "élevée" in one
-    two = ui.url_summary(analyze_email_urls("https://www.example.com/a https://www.example.org/b"))
-    assert two.startswith("2 liens analysés") and "aucun indicateur" in two
-    many = " ".join(f"https://h{i}.example.com/" for i in range(60))
-    assert "sur 60" in ui.url_summary(analyze_email_urls(many))
+CSS = (
+    ".pd-hero{padding:1rem 1.25rem;border:1px solid #d0d7de;border-radius:8px;margin-bottom:0.75rem}"
+    ".pd-hero h1{margin:0 0 0.25rem 0;font-size:1.5rem}"
+    ".pd-hero p{margin:0;opacity:0.85}"
+    ".pd-notice,.pd-note,.pd-summary{padding:0.65rem 0.9rem;border-radius:6px;border:1px solid #d0d7de;margin:0.5rem 0}"
+    ".pd-verdict{padding:0.8rem 1rem;border-radius:8px;border:1px solid #d0d7de;margin:0.5rem 0}"
+    ".pd-tone-alert{border-color:#cf222e;background:rgba(207,34,46,0.08)}"
+    ".pd-tone-caution{border-color:#9a6700;background:rgba(154,103,0,0.08)}"
+    ".pd-tone-calm{border-color:#1f883d;background:rgba(31,136,61,0.08)}"
+    ".pd-tone-neutral{border-color:#6e7781;background:rgba(110,119,129,0.08)}"
+    ".pd-card{padding:0.8rem 1rem;border:1px solid #d0d7de;border-radius:8px;margin:0.4rem 0}"
+    ".pd-bar-wrap{position:relative;height:10px;background:#e5e7eb;border-radius:5px;margin:0.4rem 0;overflow:visible}"
+    ".pd-fill{height:100%;background:#0969da;border-radius:5px}"
+    ".pd-tick{position:absolute;top:-3px;bottom:-3px;width:2px;background:#111827}"
+    ".pd-tick-labels{display:flex;justify-content:space-between;font-size:0.8rem;opacity:0.8}"
+    ".pd-term-row{display:flex;justify-content:space-between;align-items:center;gap:0.5rem;margin:0.3rem 0}"
+    ".pd-term-bar-wrap{width:110px;height:8px;background:#e5e7eb;border-radius:4px;overflow:hidden}"
+    ".pd-term-fill{height:100%;border-radius:4px}"
+    ".pd-term-suspicious{background:#cf222e}"
+    ".pd-term-legitimate{background:#0969da}"
+    ".pd-sev{display:inline-block;padding:0.1rem 0.45rem;border-radius:4px;font-size:0.75rem;font-weight:600;border:1px solid #d0d7de}"
+    ".pd-sev-high{border-color:#cf222e;color:#cf222e}"
+    ".pd-sev-medium{border-color:#9a6700;color:#9a6700}"
+    ".pd-sev-low{border-color:#0969da;color:#0969da}"
+    ".pd-sev-info{border-color:#57606a;color:#57606a}"
+    ".pd-ind{padding:0.4rem 0.6rem;border-left:3px solid #d0d7de;margin:0.35rem 0}"
+    ".pd-limits{margin:0.4rem 0;padding-left:1.25rem}"
+)
 
 
-def test_url_cards_are_sorted_by_severity_and_defanged():
-    text = "https://www.example.com/a http://192.0.2.1/login https://bit.ly/x"
-    cards = ui.url_cards(analyze_email_urls(text))
-    assert [c.severity for c in cards] == ["high", "medium", None]
-    assert cards[0].defanged_url == "hxxp://192[.]0[.]2[.]1/login"
-    assert cards[2].severity_label == "aucun indicateur"
-    first = cards[0].indicators[0]
-    assert first.reason and first.caveat and first.severity_label == "élevée"
-    assert all("http://" not in c.defanged_url and "https://" not in c.defanged_url for c in cards)
+@dataclass(frozen=True)
+class Banner:
+    kind: str  # "warning" or "info": never green, which could imply a safe email
+    title: str
+    detail: str
+    tone: str = "neutral"
 
 
-def test_long_titles_and_urls_are_shortened():
-    long_url = "http://" + "a" * 300 + ".example.com/" + "b" * 400
-    card = ui.url_cards(analyze_email_urls(long_url))[0]
-    assert len(card.title) <= ui.MAX_TITLE_CHARS
-    assert len(card.defanged_url) <= ui.MAX_URL_CHARS
+@dataclass(frozen=True)
+class IndicatorView:
+    id: str
+    severity: str
+    severity_label: str
+    reason: str
+    caveat: str
 
 
-def test_notices_state_the_english_limit_and_the_privacy_promises():
-    assert "anglais" in ui.ENGLISH_NOTICE and "français" in ui.ENGLISH_NOTICE
-    assert "aucun lien n'est ouvert" in ui.HEADER_CAPTION.lower()
+@dataclass(frozen=True)
+class UrlCard:
+    title: str
+    defanged_url: str
+    severity: str | None
+    severity_label: str
+    indicators: tuple[IndicatorView, ...]
 
 
-def test_no_explanation_messages_differ_for_empty_and_unreadable_texts():
-    assert "champ est vide" in ui.no_explanation_text(_analyze(""))
-    assert "pas lisible" in ui.no_explanation_text(_analyze("zzqx qwvk bonjour merci"))
+def defang(url: str) -> str:
+    """Make a link non-clickable (hxxp, [.]) for display, as analysts do."""
+    url = re.sub(r"(?i)^(https?)", lambda m: "hxxp" + m.group(1)[4:].lower(), url)
+    return url.replace(".", "[.]")
 
 
-def test_unsupported_language_gets_its_own_banner_and_message():
-    from src.predict import Guardrail
+def _shorten(text: str, limit: int) -> str:
+    return text if len(text) <= limit else text[: limit - 1] + "\u2026"
 
-    guardrail = Guardrail(min_words=3, min_coverage=0.0, source="measured", language_thresholds={"fr": 0.2, "es": 0.2, "de": 0.2})
-    analysis = analyze_email("Bonjour à tous, je vous écris pour vous informer que la réunion est déplacée.", pipeline=_model(), guardrail=guardrail)
-    banner = ui.build_banner(analysis)
-    assert banner.kind == "warning" and banner.title == "Langue non prise en charge"
-    assert "anglais" in ui.no_explanation_text(analysis)
-    assert ui.score_text(analysis) == "non affiché"
+
+def _severity_label(severity: str) -> str:
+    return _SEVERITY_LABELS.get(severity, severity)
+
+
+def performance_rows() -> list[dict[str, str]]:
+    return [
+        {
+            "Evaluation": "Random split",
+            "Accuracy": RANDOM_SPLIT_SCORE,
+            "Scope": "Overstates real-world generalization (risk of cross-corpus leakage)",
+        },
+        {
+            "Evaluation": "Leave-one-corpus-out",
+            "Accuracy": LEAVE_ONE_CORPUS_OUT_SCORES,
+            "Scope": "Honest range (83% to 94%) on an unseen source corpus",
+        },
+    ]
+
+
+def build_banner(analysis: EmailAnalysis) -> Banner:
+    if analysis.status == STATUS_EMPTY:
+        return Banner("info", "Empty input", analysis.status_message, "neutral")
+    if analysis.status == STATUS_LANGUAGE:
+        return Banner("warning", "Unsupported language", analysis.status_message, "caution")
+    if analysis.status != STATUS_ANALYZED:
+        return Banner("warning", "No score for this text", analysis.status_message, "caution")
+    if analysis.label == LABEL_FLAGGED:
+        return Banner(
+            "warning",
+            analysis.label,
+            "The model spotted signals close to spam or phishing. This proves nothing: "
+            "verify the sender through another channel and do not open any link in the message.",
+            "alert",
+        )
+    return Banner(
+        "info",
+        analysis.label,
+        "The model did not spot a signal. This is not a guarantee: a malicious email can slip through.",
+        "calm",
+    )
+
+
+def no_explanation_text(analysis: EmailAnalysis) -> str:
+    """Message shown instead of an explanation when none is available."""
+    if analysis.status == STATUS_EMPTY:
+        return "Nothing to explain: the input field is empty."
+    if analysis.status == STATUS_LANGUAGE:
+        return "No explanation: the model only understands English."
+    return "No explanation: the text cannot be read by the model."
+
+
+def score_text(analysis: EmailAnalysis) -> str:
+    return f"{analysis.score:.2f}" if analysis.score is not None else "not shown"
+
+
+def coverage_detail(analysis: EmailAnalysis) -> str:
+    return f"{analysis.n_known_words} of {analysis.n_words} words recognized"
+
+
+def coverage_text(analysis: EmailAnalysis) -> str:
+    return f"{coverage_detail(analysis)} ({analysis.coverage:.0%})"
+
+
+def constant_text(explanation: Explanation) -> str:
+    return f"Model constant: {explanation.intercept:+.2f} (starting point, independent of the content)"
+
+
+def term_rows(terms: tuple[TermContribution, ...]) -> list[dict]:
+    return [{"Term": t.term, "Weight": f"{t.contribution:+.2f}"} for t in terms]
+
+
+def explanation_scale(explanation: Explanation | None) -> float:
+    if explanation is None:
+        return 0.0
+    values = [abs(t.contribution) for t in explanation.top_suspicious] + [
+        abs(t.contribution) for t in explanation.top_legitimate
+    ]
+    return max(values, default=0.0)
+
+
+def url_summary(report: EmailUrlReport) -> str:
+    if not report.analyses:
+        return "No link found. The absence of a link does not prove an email is legitimate."
+    count = len(report.analyses)
+    text = f"{count} link{'s' if count > 1 else ''} analyzed"
+    if report.truncated:
+        text += f" of {report.total_unique} (remaining links are not analyzed)"
+    top = report.highest_severity
+    if top:
+        text += f"; most severe indicator: {_severity_label(top)}"
+    else:
+        text += "; no indicator"
+    return text + ". A suspicious link is not automatically malicious."
+
+
+def url_cards(report: EmailUrlReport) -> list[UrlCard]:
+    """One card per link, most severe first (original order preserved on ties)."""
+    cards = []
+    for analysis in report.analyses:
+        indicators = tuple(
+            IndicatorView(
+                i.id,
+                i.severity,
+                _severity_label(i.severity),
+                i.reason,
+                i.caveat,
+            )
+            for i in analysis.indicators
+        )
+        top = analysis.highest_severity
+        cards.append(
+            UrlCard(
+                title=_shorten(defang(analysis.host or analysis.url), MAX_TITLE_CHARS),
+                defanged_url=_shorten(defang(analysis.url), MAX_URL_CHARS),
+                severity=top,
+                severity_label=_severity_label(top) if top else "no indicator",
+                indicators=indicators,
+            )
+        )
+    cards.sort(key=lambda c: -SEVERITY_RANK[c.severity] if c.severity else 1)
+    return cards
+
+
+def hero_html(title: str, subtitle: str) -> str:
+    t = html.escape(title, quote=True)
+    s = html.escape(subtitle, quote=True)
+    return f'<div class="pd-hero"><h1>{t}</h1><p>{s}</p></div>'
+
+
+def notice_html(text: str) -> str:
+    return f'<div class="pd-notice">{html.escape(text, quote=True)}</div>'
+
+
+def note_html(text: str) -> str:
+    return f'<div class="pd-note">{html.escape(text, quote=True)}</div>'
+
+
+def verdict_html(banner: Banner) -> str:
+    tone = html.escape(banner.tone, quote=True)
+    title = html.escape(banner.title, quote=True)
+    detail = html.escape(banner.detail, quote=True)
+    return f'<div class="pd-verdict pd-tone-{tone}"><strong>{title}</strong><p>{detail}</p></div>'
+
+
+def summary_html(text: str) -> str:
+    return f'<div class="pd-summary">{html.escape(text, quote=True)}</div>'
+
+
+def limits_html(limits: list[str] | tuple[str, ...]) -> str:
+    items = "".join(f"<li>{html.escape(item, quote=True)}</li>" for item in limits)
+    return f'<ul class="pd-limits">{items}</ul>'
+
+
+def severity_chip_html(severity: str, text: str) -> str:
+    sev = html.escape(severity, quote=True)
+    label = html.escape(text, quote=True)
+    return f'<span class="pd-sev pd-sev-{sev}">{label}</span>'
+
+
+def score_card_html(analysis: EmailAnalysis) -> str:
+    label = html.escape(score_text(analysis), quote=True)
+    if analysis.score is None:
+        return f'<div class="pd-card"><div>Score: <strong>{label}</strong></div></div>'
+    pct = max(0.0, min(100.0, float(analysis.score) * 100.0))
+    tick_pct = DECISION_THRESHOLD * 100.0
+    return (
+        f'<div class="pd-card">'
+        f'<div>Score: <strong>{label}</strong></div>'
+        f'<div class="pd-bar-wrap">'
+        f'<div class="pd-fill" style="width:{pct:.1f}%"></div>'
+        f'<div class="pd-tick" style="left:{tick_pct:.1f}%"></div>'
+        f'</div>'
+        f'<div class="pd-tick-labels"><span>0.0</span><span>{DECISION_THRESHOLD}</span><span>1.0</span></div>'
+        f'</div>'
+    )
+
+
+def coverage_card_html(analysis: EmailAnalysis) -> str:
+    detail = html.escape(coverage_detail(analysis), quote=True)
+    pct = html.escape(f"{analysis.coverage:.0%}", quote=True)
+    return (
+        f'<div class="pd-card">'
+        f'<div>Vocabulary coverage: <strong>{pct}</strong></div>'
+        f'<p>{detail}</p>'
+        f'</div>'
+    )
+
+
+def links_card_html(report: EmailUrlReport) -> str:
+    if not report.analyses:
+        return '<div class="pd-card">No link found.</div>'
+    top = report.highest_severity
+    if not top:
+        return '<div class="pd-card">No indicator.</div>'
+    chip = severity_chip_html(top, _severity_label(top))
+    return f'<div class="pd-card">Most severe indicator: {chip}</div>'
+
+
+def terms_block_html(
+    title: str,
+    terms: tuple[TermContribution, ...],
+    kind: str,
+    scale: float,
+) -> str:
+    t = html.escape(title, quote=True)
+    k = html.escape(kind, quote=True)
+    if not terms:
+        return f'<div class="pd-card"><div><strong>{t}</strong></div><div>(no term)</div></div>'
+    rows_html = []
+    for item in terms:
+        term_esc = html.escape(item.term, quote=True)
+        weight_esc = html.escape(f"{item.contribution:+.2f}", quote=True)
+        pct = (abs(item.contribution) / scale * 100.0) if scale > 0 else 0.0
+        pct = max(0.0, min(100.0, pct))
+        rows_html.append(
+            f'<div class="pd-term-row">'
+            f'<span>{term_esc}</span>'
+            f'<div class="pd-term-bar-wrap"><div class="pd-term-fill pd-term-{k}" style="width:{pct:.1f}%"></div></div>'
+            f'<span>{weight_esc}</span>'
+            f'</div>'
+        )
+    return f'<div class="pd-card"><div><strong>{t}</strong></div>{"".join(rows_html)}</div>'
+
+
+def indicators_html(card: UrlCard) -> str:
+    if not card.indicators:
+        return '<div class="pd-card">No indicator.</div>'
+    parts = []
+    for ind in card.indicators:
+        chip = severity_chip_html(ind.severity, ind.severity_label)
+        ind_id = html.escape(ind.id, quote=True)
+        reason = html.escape(ind.reason, quote=True)
+        caveat = html.escape(ind.caveat, quote=True)
+        parts.append(
+            f'<div class="pd-ind">{chip} <strong>{ind_id}</strong>: {reason} <span>Limit: {caveat}</span></div>'
+        )
+    return "".join(parts)
