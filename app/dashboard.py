@@ -132,6 +132,7 @@ def render_urls_tab(analysis) -> None:
     st.markdown(ui.summary_html(ui.url_summary(analysis.url_report)), unsafe_allow_html=True)
     for card in ui.url_cards(analysis.url_report):
         with st.expander(f"{card.title}: {card.severity_label}"):
+            st.caption(card.assessment)
             st.code(card.defanged_url, language=None)
             st.caption("Link made non-clickable (hxxp, [.]) for display.")
             st.markdown(ui.indicators_html(card), unsafe_allow_html=True)
@@ -163,13 +164,16 @@ def render_analysis(analysis) -> None:
     second.markdown(ui.coverage_card_html(analysis), unsafe_allow_html=True)
     third.markdown(ui.links_card_html(analysis.url_report), unsafe_allow_html=True)
 
-    tab_model, tab_urls, tab_limits, tab_guide = st.tabs(
-        ["Model", "Links", "Limits", "Phishing vs. Spam"]
+    tab_model, tab_urls, tab_web, tab_limits, tab_guide = st.tabs(
+        ["Model", "Links", "Web attacks", "Limits", "Phishing vs. Spam"]
     )
     with tab_model:
         render_model_tab(analysis)
     with tab_urls:
         render_urls_tab(analysis)
+    with tab_web:
+        st.caption(ui.WEB_ATTACK_NOTE)
+        st.markdown(ui.web_attacks_html(analysis.url_report), unsafe_allow_html=True)
     with tab_limits:
         st.markdown(ui.limits_html(analysis.limits), unsafe_allow_html=True)
     with tab_guide:
@@ -207,8 +211,8 @@ def render_workspace(show_topics: bool, title: str) -> None:
 
             with mode_tab_upload:
                 st.file_uploader(
-                    "Upload a plain text or .eml file",
-                    type=["txt", "eml"],
+                    "Upload a plain text, .eml or .html file",
+                    type=["txt", "eml", "html", "htm"],
                     key="upload_file",
                     on_change=_load_upload,
                 )

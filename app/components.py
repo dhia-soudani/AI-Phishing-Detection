@@ -18,6 +18,7 @@ from src.predict import (
     EmailAnalysis,
 )
 from src.threat_intelligence import SEVERITY_RANK, EmailUrlReport
+from src.web_attack_indicators import CATEGORY_LABELS, CATEGORY_ORDER
 
 HEADER_CAPTION = (
     "Triage aid, never a verdict. No link is ever opened, "
@@ -31,6 +32,12 @@ ENGLISH_NOTICE = (
 
 PRIVACY_NOTE = "Fictional examples: invented brands, reserved domains (example.com). No real email."
 
+WEB_ATTACK_NOTE = (
+    "Static pattern matching only: no link is opened and no website is tested. "
+    "A match shows a shape that attacks use; it cannot prove that a site is vulnerable "
+    "or that the email is an attack."
+)
+
 PERFORMANCE_CAPTION = "Random split overstates real-world performance."
 RANDOM_SPLIT_SCORE = "0.975"
 LEAVE_ONE_CORPUS_OUT_SCORES = "0.826 / 0.940 / 0.873"
@@ -39,7 +46,7 @@ DECISION_THRESHOLD = 0.5
 HIGH_SIGNAL_THRESHOLD = 0.8
 MAX_TITLE_CHARS = 70
 MAX_URL_CHARS = 200
-MAX_EMAIL_CHARS = 5000
+MAX_EMAIL_CHARS = 20_000
 MAX_ACTIVITY = 5
 MAX_INDICATORS = 5
 USER_NAME = "Dhia"
@@ -234,6 +241,10 @@ _RULES = (
     ".pd-sev-medium{background:var(--amber-soft);color:var(--amber-text)}"
     ".pd-sev-low{background:var(--accent-soft);color:var(--accent)}"
     ".pd-sev-info{background:var(--soft);color:var(--text2)}"
+    ".pd-cat{display:inline-block;padding:0.12rem 0.5rem;border-radius:6px;font-size:0.7rem;font-weight:700;letter-spacing:0.03em}"
+    ".pd-cat-phishing{background:var(--accent-soft);color:var(--accent)}"
+    ".pd-cat-xss{background:var(--amber-soft);color:var(--amber-text)}"
+    ".pd-cat-csrf{background:var(--red-soft);color:var(--red-text)}"
     ".pd-ind{padding:0.65rem 0.85rem;border-radius:8px;background:var(--card);border:1px solid var(--border);color:var(--text);margin:0.45rem 0;font-size:0.88rem}"
     ".pd-limits{background:var(--card);border:1px solid var(--border);border-radius:10px;margin:0.5rem 0;padding:1rem 1.25rem 1rem 2rem;font-size:0.9rem;line-height:1.6;color:var(--text2)}"
     ".block-container .pd-limits li{color:var(--text2)}"
@@ -287,6 +298,7 @@ class IndicatorView:
     severity_label: str
     reason: str
     caveat: str
+    category: str = "phishing"
 
 
 @dataclass(frozen=True)
@@ -296,6 +308,7 @@ class UrlCard:
     severity: str | None
     severity_label: str
     indicators: tuple[IndicatorView, ...]
+    assessment: str = ""
 
 
 def defang(url: str) -> str:
@@ -388,9 +401,26 @@ def explanation_scale(explanation: Explanation | None) -> float:
     return max(values, default=0.0)
 
 
+def _markup_note(report: EmailUrlReport) -> str:
+    count = len(getattr(report, "content_indicators", ()))
+    if not count:
+        return ""
+    return f" {count} suspicious pattern{'s' if count > 1 else ''} found in the email markup."
+
+
+def assessment_text(severity: str | None) -> str:
+    """Plain-language reading of the strongest indicator of a link. Never a verdict."""
+    return {
+        "high": "Strong warning signs: treat this link as possibly malicious and do not open it.",
+        "medium": "Some warning signs: verify the sender through another channel before opening it.",
+        "low": "Weak signs only: most links like this are harmless, but stay careful.",
+        "info": "Very weak hints only, common in legitimate links.",
+    }.get(severity or "", "No sign found by this analysis. This is not a guarantee that the link is safe.")
+
+
 def url_summary(report: EmailUrlReport) -> str:
     if not report.analyses:
-        return "No link found. The absence of a link does not prove an email is legitimate."
+        return "No link found. The absence of a link does not prove an email is legitimate." + _markup_note(report)
     count = len(report.analyses)
     text = f"{count} link{'s' if count > 1 else ''} analyzed"
     if report.truncated:
@@ -400,7 +430,7 @@ def url_summary(report: EmailUrlReport) -> str:
         text += f"; most severe indicator: {_severity_label(top)}"
     else:
         text += "; no indicator"
-    return text + ". A suspicious link is not automatically malicious."
+    return text + ". A suspicious link is not automatically malicious." + _markup_note(report)
 
 
 def url_cards(report: EmailUrlReport) -> list[UrlCard]:
@@ -414,6 +444,7 @@ def url_cards(report: EmailUrlReport) -> list[UrlCard]:
                 _severity_label(i.severity),
                 i.reason,
                 i.caveat,
+                getattr(i, "category", "phishing"),
             )
             for i in analysis.indicators
         )
@@ -425,6 +456,7 @@ def url_cards(report: EmailUrlReport) -> list[UrlCard]:
                 severity=top,
                 severity_label=_severity_label(top) if top else "no indicator",
                 indicators=indicators,
+                assessment=assessment_text(top),
             )
         )
     cards.sort(key=lambda c: -SEVERITY_RANK[c.severity] if c.severity else 1)
@@ -469,11 +501,14 @@ def key_indicators(analysis: EmailAnalysis) -> list[tuple[str, str]]:
     else:
         items.append(("info", "No strong text signal (not a clean bill of health)"))
     report = analysis.url_report
-    if not report.analyses:
+    rows = web_attack_rows(report)
+    present = [(cat, rows[cat][0]["severity"]) for cat in CATEGORY_ORDER if rows[cat]]
+    if present:
+        for cat, severity in present:
+            level_name = severity if severity in _LEVEL_COLORS else "info"
+            items.append((level_name, f"{CATEGORY_LABELS[cat]} pattern in links or markup ({_severity_label(severity)} severity)"))
+    elif not report.analyses:
         items.append(("info", "No link found in the text"))
-    elif report.highest_severity:
-        top = report.highest_severity
-        items.append((top if top in _LEVEL_COLORS else "info", f"Link indicator found: {_severity_label(top)} severity"))
     else:
         items.append(("info", "Links parsed: no indicator"))
     for warning in analysis.warnings:
@@ -740,14 +775,14 @@ def coverage_card_html(analysis: EmailAnalysis) -> str:
 
 
 def links_card_html(report: EmailUrlReport) -> str:
-    if not report.analyses:
+    top = report.highest_severity
+    if not report.analyses and not top:
         return (
             '<div class="pd-card">'
             '<div class="pd-card-label">Link inspection</div>'
             '<div class="pd-card-value">No link found.</div>'
             '</div>'
         )
-    top = report.highest_severity
     if not top:
         return (
             '<div class="pd-card">'
@@ -790,19 +825,73 @@ def terms_block_html(
     return f'<div class="pd-card"><div><strong>{t}</strong></div>{"".join(rows_html)}</div>'
 
 
+def category_chip_html(category: str) -> str:
+    cat = html.escape(category, quote=True)
+    label = html.escape(CATEGORY_LABELS.get(category, category), quote=True)
+    return f'<span class="pd-cat pd-cat-{cat}">{label}</span>'
+
+
 def indicators_html(card: UrlCard) -> str:
     if not card.indicators:
         return '<div class="pd-card">No indicator.</div>'
     parts = []
     for ind in card.indicators:
         chip = severity_chip_html(ind.severity, ind.severity_label)
+        cat = category_chip_html(ind.category)
         ind_id = html.escape(ind.id, quote=True)
         reason = html.escape(ind.reason, quote=True)
         caveat = html.escape(ind.caveat, quote=True)
         parts.append(
-            f'<div class="pd-ind">{chip} <strong>{ind_id}</strong>: {reason} <span>Limit: {caveat}</span></div>'
+            f'<div class="pd-ind">{chip} {cat} <strong>{ind_id}</strong>: {reason} <span>Limit: {caveat}</span></div>'
         )
     return "".join(parts)
+
+
+def web_attack_rows(report: EmailUrlReport) -> dict[str, list[dict]]:
+    """Every indicator of the email (links and markup) grouped by category, most severe first."""
+    rows: dict[str, list[dict]] = {cat: [] for cat in CATEGORY_ORDER}
+    sources = [(defang(a.host or a.url), a.indicators) for a in report.analyses]
+    sources.append(("email markup", getattr(report, "content_indicators", ())))
+    for source, indicators in sources:
+        for ind in indicators:
+            category = getattr(ind, "category", "phishing")
+            if category not in rows:
+                continue
+            rows[category].append(
+                {
+                    "severity": ind.severity,
+                    "id": ind.id,
+                    "reason": ind.reason,
+                    "caveat": ind.caveat,
+                    "source": _shorten(source, MAX_TITLE_CHARS),
+                }
+            )
+    for category in rows:
+        rows[category].sort(key=lambda r: -SEVERITY_RANK[r["severity"]])
+    return rows
+
+
+def web_attacks_html(report: EmailUrlReport) -> str:
+    """One block per family (phishing, XSS-like, CSRF-like) listing what was found and where."""
+    rows = web_attack_rows(report)
+    blocks = []
+    for category in CATEGORY_ORDER:
+        items = rows[category]
+        count = f"{len(items)} found" if items else "none found"
+        if items:
+            body = "".join(
+                f'<div class="pd-ind">{severity_chip_html(r["severity"], _severity_label(r["severity"]))} '
+                f'<strong>{html.escape(r["id"], quote=True)}</strong> '
+                f'on {html.escape(r["source"], quote=True)}: {html.escape(r["reason"], quote=True)} '
+                f'<span>Limit: {html.escape(r["caveat"], quote=True)}</span></div>'
+                for r in items
+            )
+        else:
+            body = '<div class="pd-card-label">No pattern of this family found.</div>'
+        blocks.append(
+            f'<div class="pd-card"><div class="pd-card-label">{category_chip_html(category)} {count}</div>{body}</div>'
+        )
+    return "".join(blocks)
 
 
 def educational_guide_html() -> str:

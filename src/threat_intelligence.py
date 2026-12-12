@@ -6,6 +6,9 @@ network library. It must be called on the RAW email text (not on the output of
 
 Severities and lists (brands, shorteners, extensions) are documented editorial
 choices, not measurements: see `results/` for the limits.
+
+Web-attack patterns (XSS-like, CSRF-like, link tricks in the markup) live in
+`src.web_attack_indicators` and are merged here as extra indicators with a `category`.
 """
 from __future__ import annotations
 
@@ -13,6 +16,9 @@ import ipaddress
 import re
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
+
+from src.web_attack_indicators import CATALOG as WEB_CATALOG
+from src.web_attack_indicators import markup_findings, url_findings
 
 MAX_URLS = 50
 LONG_URL_CHARS = 100
@@ -162,6 +168,7 @@ class Indicator:
     severity: str
     reason: str
     caveat: str
+    category: str = "phishing"  # "phishing", "xss" or "csrf"
 
 
 @dataclass(frozen=True)
@@ -180,10 +187,14 @@ class EmailUrlReport:
     analyses: tuple[UrlAnalysis, ...]
     total_unique: int
     truncated: bool
+    # Patterns found in the raw markup of the email itself (not tied to one link).
+    content_indicators: tuple[Indicator, ...] = ()
 
     @property
     def highest_severity(self) -> str | None:
-        return _highest(a.highest_severity for a in self.analyses if a.highest_severity)
+        link_levels = [a.highest_severity for a in self.analyses if a.highest_severity]
+        content_levels = [i.severity for i in self.content_indicators]
+        return _highest(link_levels + content_levels)
 
 
 def _highest(severities) -> str | None:
@@ -195,10 +206,14 @@ def _highest(severities) -> str | None:
 
 
 def _indicator(indicator_id: str, detail: str = "") -> Indicator:
-    severity, reason, caveat = _CATALOG[indicator_id]
+    if indicator_id in _CATALOG:
+        severity, reason, caveat = _CATALOG[indicator_id]
+        category = "phishing"
+    else:
+        category, severity, reason, caveat = WEB_CATALOG[indicator_id]
     if detail:
         reason = f"{reason} ({detail})"
-    return Indicator(indicator_id, severity, reason, caveat)
+    return Indicator(indicator_id, severity, reason, caveat, category)
 
 
 # --- Extraction -------------------------------------------------------------------
@@ -340,6 +355,10 @@ def analyze_url(url: str) -> UrlAnalysis:
     if _CREDENTIAL_RE.search(unquote(parts.path)):
         found.append(_indicator("credential_words"))
 
+    # XSS-like and CSRF-like patterns in the address (see src.web_attack_indicators).
+    for finding in url_findings(url):
+        found.append(_indicator(finding.id, finding.detail))
+
     found.sort(key=lambda i: (-SEVERITY_RANK[i.severity], i.id))
     return UrlAnalysis(url, host, tuple(found))
 
@@ -348,4 +367,11 @@ def analyze_email_urls(text) -> EmailUrlReport:
     """Extract and analyze the URLs of an email (raw text). No network access."""
     urls, total_unique = extract_urls(text)
     analyses = tuple(analyze_url(u) for u in urls)
-    return EmailUrlReport(analyses, total_unique, truncated=total_unique > len(urls))
+    content = [_indicator(f.id, f.detail) for f in markup_findings(text)]
+    content.sort(key=lambda i: (-SEVERITY_RANK[i.severity], i.id))
+    return EmailUrlReport(
+        analyses,
+        total_unique,
+        truncated=total_unique > len(urls),
+        content_indicators=tuple(content),
+    )
