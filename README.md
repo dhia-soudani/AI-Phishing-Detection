@@ -35,6 +35,20 @@ What we observed in the file actually used:
 - The `urls` column is used only to validate the URL extractor.
 - The dataset is cleaned and de-duplicated **before** any split (`python -m src.preprocessing`).
 
-## Attribution
+## Model Scope and Language Support
+
+The current machine learning model is designed
+for English-language email analysis.
+
+Although the dataset contains emails in multiple
+languages, the non-English samples are limited
+and may introduce language-related classification bias.
+
+For this reason, multilingual classification is
+not currently supported reliably.
+
+URL analysis and HTML security checks are handled
+through separate analysis components and are not
+directly part of the email classification model.
 
 If you reuse this work, credit the MeAJOR dataset (CC BY 4.0) and its underlying corpora as described on the Zenodo record.
